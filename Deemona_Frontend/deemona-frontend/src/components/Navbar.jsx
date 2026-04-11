@@ -256,7 +256,7 @@ export default function Navbar() {
       <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 16px", maxWidth: 1400, margin: "0 auto" }}>
         {/* Logo */}
         <Link to="/" style={{ textDecoration: "none", marginRight: 8, flexShrink: 0 }}>
-          <div style={{ fontSize: 28, fontWeight: 900, color: "#FF9900", fontFamily: "Georgia,serif", letterSpacing: -1 }}>
+          <div style={{ fontSize: 28, fontWeight: 900, color: "#fff", fontFamily: "Georgia,serif", letterSpacing: -1 }}>
             Deemona
           </div>
         </Link>
