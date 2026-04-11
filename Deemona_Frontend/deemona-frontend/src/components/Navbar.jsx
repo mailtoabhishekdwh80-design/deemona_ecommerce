@@ -325,7 +325,7 @@ export default function Navbar() {
       {/* Category Bar */}
       <div style={{ background: "#232F3E", overflowX: "auto" }}
         className="cat-scroll-bar">
-        <style>{`.cat-scroll-bar::-webkit-scrollbar{height:3px}.cat-scroll-bar::-webkit-scrollbar-track{background:#232F3E}.cat-scroll-bar::-webkit-scrollbar-thumb{background:#888;border-radius:4px}`}</style>
+        <style>{`.cat-scroll-bar::-webkit-scrollbar{height:6px}.cat-scroll-bar::-webkit-scrollbar-track{background:#131921}.cat-scroll-bar::-webkit-scrollbar-thumb{background:#FF9900;border-radius:4px}.cat-scroll-bar::-webkit-scrollbar-thumb:hover{background:#e47911}`}</style>
         <div style={{ display: "flex", gap: 0, padding: "0 8px", width: "max-content" }}>
           <button onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
             style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 12px", color: "#fff", background: "none", border: "none", cursor: "pointer", fontWeight: 700, fontSize: 13, whiteSpace: "nowrap", flexShrink: 0 }}>
