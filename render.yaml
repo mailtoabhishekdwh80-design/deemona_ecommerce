@@ -41,13 +41,11 @@
       - key: FRONTEND_URL
         value: https://deemona-frontend.onrender.com
 
-  - type: web
+  - type: static
     name: deemona-frontend
-    runtime: static
     rootDir: Deemona_Frontend/deemona-frontend
     buildCommand: npm install && npm run build
     staticPublishPath: dist
-    plan: free
     envVars:
       - key: VITE_API_URL
         value: https://deemona-api.onrender.com/api
