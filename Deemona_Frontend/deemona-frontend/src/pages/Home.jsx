@@ -190,20 +190,22 @@ export default function Home() {
 
         {/* ── Shop by Category ── */}
         <Section title="Shop by Category">
-          <div style={{ position: 'relative' }}>
-            <button onClick={() => document.getElementById('catscroll').scrollBy({left:-320,behavior:'smooth'})} style={{ position:'absolute', left:-14, top:'40%', transform:'translateY(-50%)', zIndex:10, width:32, height:32, borderRadius:'50%', background:'#fff', border:'1px solid #ddd', cursor:'pointer', fontSize:18, boxShadow:'0 2px 8px rgba(0,0,0,.2)', display:'flex', alignItems:'center', justifyContent:'center' }}>‹</button>
+          <div style={{ position: 'relative', padding: '0 20px' }}>
+            <button onClick={() => document.getElementById('catscroll').scrollBy({left:-320,behavior:'smooth'})} style={{ position:'absolute', left:0, top:'45%', transform:'translateY(-50%)', zIndex:10, width:36, height:36, borderRadius:'50%', background:'#fff', border:'1px solid #ddd', cursor:'pointer', fontSize:20, boxShadow:'0 2px 8px rgba(0,0,0,.2)', display:'flex', alignItems:'center', justifyContent:'center', lineHeight:1 }}>&#8249;</button>
             <div id='catscroll' style={{ display: 'flex', gap: 16, overflowX: 'auto', paddingBottom: 4, scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
-                <div style={{ borderRadius: 12, overflow: 'hidden', marginBottom: 8, width: 160, height: 160, transition: 'transform .2s' }}
+              {DEAL_CATS.map(c => (
               <Link key={c.cat} to={`/shop/${encodeURIComponent(c.cat)}`} style={{ textDecoration: 'none', flexShrink: 0, width: 160, display: 'block' }}>
+                <div style={{ borderRadius: 12, overflow: 'hidden', marginBottom: 8, width: 160, height: 160, transition: 'transform .2s' }}
+                  onMouseEnter={e => e.currentTarget.style.transform='scale(1.04)'}
                   onMouseLeave={e => e.currentTarget.style.transform='none'}>
-                  <img src={c.img} alt={c.label} style={{ width: '100%', height: '100%', objectFit: 'cover' }} onError={e => e.target.style.display='none'}/>
+                  <img src={c.img} alt={c.label} style={{ width: '100%', height: '100%', objectFit: 'cover' }} onError={e => e.target.src='https://images.pexels.com/photos/1571460/pexels-photo-1571460.jpeg?w=500'}/>
                 </div>
-                <div style={{ fontSize: 12, fontWeight: 700, color: '#0F1111', lineHeight: 1.2 }}>{c.label}</div>
-                <div style={{ fontSize: 10, color: '#CC0C39', fontWeight: 600 }}>{c.sub}</div>
+                <div style={{ fontSize: 13, fontWeight: 700, color: '#0F1111', lineHeight: 1.3 }}>{c.label}</div>
+                <div style={{ fontSize: 11, color: '#CC0C39', fontWeight: 600 }}>{c.sub}</div>
               </Link>
-            ))}
+              ))}
             </div>
-            <button onClick={() => document.getElementById('catscroll').scrollBy({left:320,behavior:'smooth'})} style={{ position:'absolute', right:-14, top:'40%', transform:'translateY(-50%)', zIndex:10, width:32, height:32, borderRadius:'50%', background:'#fff', border:'1px solid #ddd', cursor:'pointer', fontSize:18, boxShadow:'0 2px 8px rgba(0,0,0,.2)', display:'flex', alignItems:'center', justifyContent:'center' }}>›</button>
+            <button onClick={() => document.getElementById('catscroll').scrollBy({left:320,behavior:'smooth'})} style={{ position:'absolute', right:0, top:'45%', transform:'translateY(-50%)', zIndex:10, width:36, height:36, borderRadius:'50%', background:'#fff', border:'1px solid #ddd', cursor:'pointer', fontSize:20, boxShadow:'0 2px 8px rgba(0,0,0,.2)', display:'flex', alignItems:'center', justifyContent:'center', lineHeight:1 }}>&#8250;</button>
           </div>
 
         {/* ── Deal Banners Row ── */}
