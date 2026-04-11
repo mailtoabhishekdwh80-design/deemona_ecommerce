@@ -52,7 +52,7 @@ router.post('/login',
   wrap(async (req,res) => {
     const { email, password, totpCode } = req.body;
     const [rows] = await pool.execute(
-      'SELECT CustomerID,FirstName,LastName,Email,PasswordHash,AccountStatus,FailedAttempts,LockedUntil,TwoFactorEnabled,TwoFASecret,LoyaltyPoints,LoyaltyTier FROM Customers WHERE Email=?',
+      'SELECT CustomerID,FirstName,LastName,Email,PasswordHash,AccountStatus,FailedAttempts,LockedUntil,TwoFactorEnabled,LoyaltyPoints,LoyaltyTier FROM Customers WHERE Email=?',
       [email]
     );
     if (!rows.length) return fail(res, 'Invalid credentials', 401);
@@ -219,7 +219,7 @@ router.delete('/2fa', authenticate, [body('password').notEmpty()], validate,
   wrap(async (req,res) => {
     const [rows] = await pool.execute('SELECT PasswordHash,TwoFASecret FROM Customers WHERE CustomerID=?', [req.user.id]);
     if (!await bcrypt.compare(req.body.password, rows[0].PasswordHash)) return fail(res, 'Invalid password', 401);
-    await pool.execute('UPDATE Customers SET TwoFactorEnabled=0,TwoFASecret=NULL WHERE CustomerID=?', [req.user.id]);
+    await pool.execute('UPDATE Customers SET TwoFactorEnabled=false,TwoFASecret=NULL WHERE CustomerID=?', [req.user.id]);
     ok(res, { message:'2FA disabled' });
   })
 );
@@ -255,7 +255,9 @@ router.post('/admin/login',
 
     if (a.TwoFactorEnabled) {
       if (!totpCode) return ok(res, { requires2FA:true });
-      if (!speakeasy.totp.verify({ secret:a.TwoFASecret, encoding:'base32', token:totpCode, window:1 }))
+    if (a.TwoFactorEnabled && totpCode) {
+      if (!speakeasy.totp.verify({ secret:a.TwoFactorEnabled, encoding:'base32', token:totpCode, window:1 })) return fail(res,'Invalid 2FA code',401);
+    }
         return fail(res, 'Invalid 2FA code', 401);
     }
 
