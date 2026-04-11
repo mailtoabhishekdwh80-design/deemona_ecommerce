@@ -1,0 +1,67 @@
+﻿services:
+  - type: web
+    name: deemona-api
+    runtime: node
+    rootDir: Deemona_Backend/deemona-backend
+    buildCommand: npm install
+    startCommand: node server.js
+    healthCheckPath: /api/health
+    plan: free
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 10000
+      - key: DB_HOST
+        fromDatabase:
+          name: deemona-db
+          property: host
+      - key: DB_PORT
+        fromDatabase:
+          name: deemona-db
+          property: port
+      - key: DB_NAME
+        fromDatabase:
+          name: deemona-db
+          property: database
+      - key: DB_USER
+        fromDatabase:
+          name: deemona-db
+          property: user
+      - key: DB_PASS
+        fromDatabase:
+          name: deemona-db
+          property: password
+      - key: DB_SSL
+        value: true
+      - key: JWT_SECRET
+        generateValue: true
+      - key: REFRESH_SECRET
+        generateValue: true
+      - key: FRONTEND_URL
+        value: https://deemona-frontend.onrender.com
+
+  - type: web
+    name: deemona-frontend
+    runtime: static
+    rootDir: Deemona_Frontend/deemona-frontend
+    buildCommand: npm install && npm run build
+    staticPublishPath: dist
+    plan: free
+    envVars:
+      - key: VITE_API_URL
+        value: https://deemona-api.onrender.com/api
+    headers:
+      - path: /*
+        name: Cache-Control
+        value: no-cache
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+
+databases:
+  - name: deemona-db
+    databaseName: deemona
+    user: deemona
+    plan: free

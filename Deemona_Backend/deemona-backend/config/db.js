@@ -1,25 +1,27 @@
 ﻿'use strict';
 const { Pool } = require('pg');
 
+const isProduction = process.env.NODE_ENV === 'production';
+
 const pool = new Pool({
-  host:     process.env.DB_HOST     || 'deemona-postgres',
+  host:     process.env.DB_HOST     || 'localhost',
   database: process.env.DB_NAME     || 'deemona',
   user:     process.env.DB_USER     || 'postgres',
   password: process.env.DB_PASS     || 'DeemonaLocal123',
   port:     parseInt(process.env.DB_PORT || '5432'),
   max:      20,
   idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 5000,
+  connectionTimeoutMillis: 10000,
+  ssl: isProduction ? { rejectUnauthorized: false } : false,
 });
 
 pool.connect()
   .then(client => {
-    console.log('PostgreSQL connected to deemona');
+    console.log('PostgreSQL connected to', process.env.DB_NAME || 'deemona');
     client.release();
   })
   .catch(err => console.error('PostgreSQL connection failed:', err.message));
 
-// Known column name mappings (lowercase pg -> original case)
 const KEY_MAP = {
   productid:'ProductID', categoryid:'CategoryID', supplierid:'SupplierID',
   customerid:'CustomerID', adminid:'AdminID', orderid:'OrderID',
@@ -27,9 +29,7 @@ const KEY_MAP = {
   wishlistid:'WishlistID', wishlistitemid:'WishlistItemID',
   shippingid:'ShippingID', paymentid:'PaymentID', reviewid:'ReviewID',
   historyid:'HistoryID', discountid:'DiscountID', addressid:'AddressID',
-  poid:'POID', poitemid:'POItemID', purchaseorderid:'PurchaseOrderID',
-  adjustmentid:'AdjustmentID', stockadjustmentid:'StockAdjustmentID',
-  // Common fields
+  poid:'POID', poitemid:'POItemID', adjustmentid:'AdjustmentID',
   name:'Name', description:'Description', sku:'SKU', brand:'Brand',
   price:'Price', mrp:'MRP', costprice:'CostPrice', stockquantity:'StockQuantity',
   reorderlevel:'ReorderLevel', reservedqty:'ReservedQty', weight:'Weight',
@@ -77,7 +77,6 @@ const KEY_MAP = {
   isrevoked:'IsRevoked', sortorder:'SortOrder', imageurl:'ImageURL',
   oldquantity:'OldQuantity', newquantity:'NewQuantity', reason:'Reason',
   adjustedat:'AdjustedAt', adjustedby:'AdjustedBy', note:'Note',
-  invoiced:'Invoiced', shippedat:'ShippedAt', deliveredat:'DeliveredAt',
   couponcode:'CouponCode', firstproductname:'FirstProductName',
   firstproductid:'FirstProductID', firstimageurls:'FirstImageURLs',
   period:'Period', orders:'Orders', revenue:'Revenue', newcustomers:'NewCustomers',
@@ -86,6 +85,8 @@ const KEY_MAP = {
   helpfulvotes:'HelpfulVotes', reviewdate:'ReviewDate',
   verifiedpurchase:'VerifiedPurchase', reviewername:'ReviewerName',
   twofahenabled:'TwoFAEnabled', preferredpaymentmethod:'PreferredPaymentMethod',
+  shippedat:'ShippedAt', deliveredat:'DeliveredAt',
+  invoiced:'Invoiced', companyname:'CompanyName',
 };
 
 const transformRow = (row) => {
@@ -93,12 +94,7 @@ const transformRow = (row) => {
   const out = {};
   for (const key of Object.keys(row)) {
     const mapped = KEY_MAP[key.toLowerCase()];
-    if (mapped) {
-      out[mapped] = row[key];
-    } else {
-      // Fallback: capitalize first letter
-      out[key.charAt(0).toUpperCase() + key.slice(1)] = row[key];
-    }
+    out[mapped || (key.charAt(0).toUpperCase() + key.slice(1))] = row[key];
   }
   return out;
 };
@@ -107,8 +103,7 @@ pool.execute = async (sql, params = []) => {
   let i = 0;
   const pgSql = sql.replace(/\?/g, () => `$${++i}`);
   const result = await pool.query(pgSql, params);
-  const rows = result.rows.map(transformRow);
-  return [rows, result.fields || []];
+  return [result.rows.map(transformRow), result.fields || []];
 };
 
 module.exports = pool;

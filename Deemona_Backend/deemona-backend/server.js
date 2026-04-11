@@ -10,6 +10,13 @@ require('dotenv').config();
 
 const express  = require('express');
 const cors     = require('cors');
+const ALLOWED_ORIGINS = [
+  'http://localhost',
+  'http://localhost:5173',
+  'http://localhost:3000',
+  process.env.FRONTEND_URL,
+  /\.onrender\.com$/,
+].filter(Boolean);
 const helmet   = require('helmet');
 const morgan   = require('morgan');
 const path     = require('path');
