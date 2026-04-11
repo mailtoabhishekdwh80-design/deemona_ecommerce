@@ -1,218 +1,362 @@
-﻿import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext.jsx";
 import { useCart } from "../context/CartContext.jsx";
 import { Search } from "../api/index.js";
 
-const ALL_CATS = ["Electronics","Mobiles","Computers","Cameras","Audio","TVs","Clothing","Footwear","Watches","Bags & Luggage","Books","Home Decor","Home Appliances","Kitchen","Furniture","Gym Accessories","Sports","Medicines","Beauty","Personal Care","Baby Products","Toys & Games","Groceries","Pet Supplies","Musical Instruments","Garden","Automotive","Office Supplies","Jewellery","Stationery"];
 const CATEGORIES = [
   "Electronics","Mobiles","Computers","Cameras","Audio","TVs",
   "Clothing","Footwear","Watches","Bags & Luggage","Jewellery",
   "Books","Home Decor","Home Appliances","Kitchen","Furniture","Garden",
-  "Gym Accessories","Sports","Medicines","Beauty","Personal Care",
+  "Gym Accessories","Sports","Medicines & Health","Beauty","Personal Care",
   "Baby Products","Toys & Games","Groceries","Pet Supplies",
-  "Musical Instruments","Automotive","Office Supplies","Stationery"
+  "Musical Instruments","Automotive","Office Supplies","Stationery",
+  "Gaming","Smart Home","Health & Wellness","Daily Essentials",
+  "Vitamins & Supplements","Yoga & Meditation","Travel Accessories",
+  "Photography","Ready to Eat","Organic & Natural","Mobile Accessories",
+  "Computer Accessories","Accessible Living","Tools & Home Improvement",
+  "Baby Care & Maternity","Identity & Expression",
 ];
+
+const LANGUAGES = [
+  { code: "EN", label: "English - EN" },
+  { code: "HI", label: "हिन्दी - HI" },
+  { code: "TA", label: "தமிழ் - TA" },
+  { code: "TE", label: "తెలుగు - TE" },
+  { code: "KN", label: "ಕನ್ನಡ - KN" },
+  { code: "ML", label: "മലയാളം - ML" },
+  { code: "BN", label: "বাংলা - BN" },
+  { code: "MR", label: "मराठी - MR" },
+];
+
+const COUNTRIES = [
+  { code: "in", label: "India" },
+  { code: "us", label: "United States" },
+  { code: "gb", label: "United Kingdom" },
+  { code: "ae", label: "UAE" },
+  { code: "sg", label: "Singapore" },
+  { code: "au", label: "Australia" },
+  { code: "ca", label: "Canada" },
+  { code: "de", label: "Germany" },
+];
+
+const flagUrl = (code) => `https://flagcdn.com/w40/${code}.png`;
+
+function LangCountrySelector() {
+  const [open, setOpen] = useState(false);
+  const [lang, setLang] = useState("EN");
+  const [country, setCountry] = useState({ code: "in", label: "India" });
+  const ref = useRef();
+
+  useEffect(() => {
+    const handler = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, []);
+
+  return (
+    <div ref={ref} style={{ position: "relative" }}>
+      <button onClick={() => setOpen(o => !o)} style={{
+        display: "flex", alignItems: "center", gap: 5, background: "none",
+        border: "1px solid transparent", borderRadius: 4, cursor: "pointer",
+        padding: "4px 8px", color: "#fff",
+      }}
+        onMouseEnter={e => e.currentTarget.style.borderColor = "#fff"}
+        onMouseLeave={e => e.currentTarget.style.borderColor = "transparent"}
+      >
+        <img src={flagUrl(country.code)} alt={country.label} style={{ width: 32, height: 22, objectFit: "cover", borderRadius: 3, border: "1px solid rgba(255,255,255,.4)", display: "block" }} />
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", lineHeight: 1.2 }}>
+          <span style={{ fontSize: 10, color: "rgba(255,255,255,.7)" }}>Language</span>
+          <span style={{ fontSize: 13, fontWeight: 700, color: "#fff" }}>{lang} ▾</span>
+        </div>
+      </button>
+
+      {open && (
+        <div style={{
+          position: "absolute", top: "calc(100% + 8px)", right: 0,
+          background: "#fff", border: "1px solid #ddd", borderRadius: 8,
+          boxShadow: "0 4px 24px rgba(0,0,0,.2)", zIndex: 9999,
+          width: 280, padding: 16,
+        }}>
+          <div style={{ fontSize: 14, fontWeight: 700, color: "#0F1111", marginBottom: 12 }}>Change Language</div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 16 }}>
+            {LANGUAGES.map(l => (
+              <label key={l.code} style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", fontSize: 13, color: "#0F1111" }}>
+                <input type="radio" name="lang" checked={lang === l.code} onChange={() => setLang(l.code)} style={{ accentColor: "#FF9900", width: 14, height: 14 }} />
+                {l.label}
+              </label>
+            ))}
+          </div>
+
+          <div style={{ borderTop: "1px solid #eee", paddingTop: 12, marginBottom: 12 }}>
+            <div style={{ fontSize: 14, fontWeight: 700, color: "#0F1111", marginBottom: 10 }}>Country/Region</div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+              {COUNTRIES.map(c => (
+                <button key={c.code} onClick={() => setCountry(c)} style={{
+                  display: "flex", alignItems: "center", gap: 6,
+                  padding: "6px 10px", borderRadius: 6,
+                  border: `1px solid ${country.code === c.code ? "#FF9900" : "#ddd"}`,
+                  background: country.code === c.code ? "#fff8f0" : "#fff",
+                  cursor: "pointer", fontSize: 12, color: "#0F1111",
+                  fontWeight: country.code === c.code ? 700 : 400,
+                }}>
+                  <img src={flagUrl(c.code)} alt={c.label} style={{ width: 24, height: 16, objectFit: "cover", borderRadius: 2 }} />
+                  <span>{c.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div style={{ borderTop: "1px solid #eee", paddingTop: 10, display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "#565959" }}>
+            <img src={flagUrl(country.code)} alt={country.label} style={{ width: 24, height: 16, objectFit: "cover", borderRadius: 2 }} />
+            <span>You are shopping from <strong style={{ color: "#0F1111" }}>{country.label}</strong></span>
+          </div>
+
+          <button onClick={() => setOpen(false)} style={{
+            width: "100%", marginTop: 12, padding: "8px",
+            background: "linear-gradient(to bottom,#f7dfa5,#f0c14b)",
+            border: "1px solid #a88734", borderRadius: 4, cursor: "pointer",
+            fontSize: 13, fontWeight: 600, color: "#111"
+          }}>Save Changes</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AccountDropdown({ isAuthed, user, isAdmin, onLogout }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef();
+
+  useEffect(() => {
+    const handler = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, []);
+
+  const name = user?.FirstName || user?.email?.split("@")[0] || "sign in";
+
+  return (
+    <div ref={ref} style={{ position: "relative" }}
+      onMouseEnter={() => setOpen(true)}
+      onMouseLeave={() => setOpen(false)}
+    >
+      <div style={{
+        padding: "4px 10px", border: `1px solid ${open ? "#fff" : "transparent"}`,
+        borderRadius: 4, color: "#fff", cursor: "pointer", whiteSpace: "nowrap"
+      }}>
+        <div style={{ fontSize: 11, color: "rgba(255,255,255,.8)" }}>Hello, {isAuthed ? name : "sign in"}</div>
+        <div style={{ fontSize: 13, fontWeight: 700 }}>Account & Lists ▾</div>
+      </div>
+
+      {open && (
+        <div style={{
+          position: "absolute", top: "100%", right: 0,
+          background: "#fff", border: "1px solid #ddd", borderRadius: 4,
+          boxShadow: "0 4px 24px rgba(0,0,0,.2)", zIndex: 9999, width: 380, padding: 16,
+        }}>
+          {!isAuthed && (
+            <div style={{ textAlign: "center", marginBottom: 14, paddingBottom: 14, borderBottom: "1px solid #eee" }}>
+              <a href="/auth" style={{ display: "block", width: "100%", padding: "10px", background: "linear-gradient(to bottom,#f7dfa5,#f0c14b)", border: "1px solid #a88734", borderRadius: 20, textDecoration: "none", fontSize: 14, fontWeight: 700, color: "#111", marginBottom: 8 }}>Sign in</a>
+              <div style={{ fontSize: 13, color: "#0F1111" }}>New customer? <a href="/auth?mode=register" style={{ color: "#007185" }}>Start here</a></div>
+            </div>
+          )}
+
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+            <div>
+              <div style={{ fontSize: 14, fontWeight: 700, color: "#0F1111", marginBottom: 8 }}>Your Lists</div>
+              {[
+                { label: "Create a Wish List", href: "/wishlist" },
+                { label: "Find a Wish List", href: "/wishlist" },
+                { label: "Your Saved Items", href: "/cart" },
+                { label: "Discover Your Style", href: "/shop/Clothing" },
+                { label: "Explore Deals", href: "/shop?featured=true" },
+              ].map(item => (
+                <a key={item.label} href={item.href} style={{ display: "block", fontSize: 13, color: "#0F1111", textDecoration: "none", padding: "3px 0", lineHeight: 1.6 }}
+                  onMouseEnter={e => e.target.style.color = "#C7511F"}
+                  onMouseLeave={e => e.target.style.color = "#0F1111"}
+                >{item.label}</a>
+              ))}
+            </div>
+            <div>
+              <div style={{ fontSize: 14, fontWeight: 700, color: "#0F1111", marginBottom: 8 }}>Your Account</div>
+              {[
+                { label: "Your Account", href: "/account" },
+                { label: "Your Orders", href: "/orders" },
+                { label: "Your Addresses", href: "/account" },
+                { label: "Your Recommendations", href: "/shop" },
+                { label: "Security Settings", href: "/account" },
+                ...(isAdmin ? [{ label: "Admin Panel", href: "/admin" }] : []),
+                { label: "Contact Us", href: "/" },
+                ...(isAuthed ? [{ label: "Sign Out", href: "#", onClick: onLogout, red: true }] : []),
+              ].map(item => (
+                <a key={item.label} href={item.href}
+                  onClick={item.onClick ? (e) => { e.preventDefault(); item.onClick(); } : undefined}
+                  style={{ display: "block", fontSize: 13, color: item.red ? "#C7511F" : "#0F1111", textDecoration: "none", padding: "3px 0", lineHeight: 1.6, cursor: "pointer" }}
+                  onMouseEnter={e => e.target.style.color = "#C7511F"}
+                  onMouseLeave={e => e.target.style.color = item.red ? "#C7511F" : "#0F1111"}
+                >{item.label}</a>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const navStyle = {
+  background: "#0F1111",
+  position: "sticky", top: 0, zIndex: 1000,
+  boxShadow: "0 2px 8px rgba(0,0,0,.3)",
+};
+
+const navLink = {
+  display: "flex", flexDirection: "column",
+  padding: "4px 10px", border: "1px solid transparent",
+  borderRadius: 4, color: "#fff", textDecoration: "none",
+  cursor: "pointer",
+};
 
 export default function Navbar() {
   const { isAuthed, isAdmin, user, logout } = useAuth();
   const { count } = useCart();
   const navigate = useNavigate();
   const location = useLocation();
-  const [query, setQuery] = useState("");
-  const [searchCat, setSearchCat] = useState("All");
+  const [search, setSearch] = useState("");
+  const [catFilter, setCatFilter] = useState("All");
   const [suggestions, setSuggestions] = useState([]);
-  const [showSug, setShowSug] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [userMenu, setUserMenu] = useState(false);
-  const [scrolled, setScrolled] = useState(false);
-  const searchRef = useRef(null);
-  const userRef = useRef(null);
-  const sugTimer = useRef(null);
+  const [showSugg, setShowSugg] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const debounceRef = useRef();
 
-  useEffect(() => {
-    const fn = () => setScrolled(window.scrollY > 40);
-    window.addEventListener("scroll", fn, { passive: true });
-    return () => window.removeEventListener("scroll", fn);
-  }, []);
+  const handleLogout = () => { logout(); navigate("/"); };
 
-  useEffect(() => { setMenuOpen(false); setUserMenu(false); }, [location]);
-
-  useEffect(() => {
-    clearTimeout(sugTimer.current);
-    if (!query || query.length < 2) { setSuggestions([]); setShowSug(false); return; }
-    sugTimer.current = setTimeout(async () => {
-      try {
-        const d = await Search.autocomplete(query);
-        setSuggestions(d.data || []);
-        setShowSug(true);
-      } catch { setSuggestions([]); }
-    }, 250);
-    return () => clearTimeout(sugTimer.current);
-  }, [query]);
-
-  useEffect(() => {
-    const fn = e => {
-      if (searchRef.current && !searchRef.current.contains(e.target)) setShowSug(false);
-      if (userRef.current && !userRef.current.contains(e.target)) setUserMenu(false);
-    };
-    document.addEventListener("mousedown", fn);
-    return () => document.removeEventListener("mousedown", fn);
-  }, []);
-
-  const handleSearch = e => {
+  const handleSearch = (e) => {
     e.preventDefault();
-    if (!query.trim() && searchCat !== "All") {
-      navigate("/shop/" + encodeURIComponent(searchCat));
-      setShowSug(false);
-      return;
-    }
-    if (!query.trim()) return;
-    const cat = searchCat !== "All" ? "&category=" + encodeURIComponent(searchCat) : "";
-    navigate("/search?q=" + encodeURIComponent(query.trim()) + cat);
-    setShowSug(false);
+    if (search.trim()) navigate(`/shop?search=${encodeURIComponent(search.trim())}`);
   };
 
-  const handleLogout = async () => { await logout(); navigate("/"); };
-
-  const navLink = { padding: "4px 10px", border: "1px solid transparent", borderRadius: 4, color: "#fff", textDecoration: "none", transition: "border-color .15s" };
+  const onSearchChange = (val) => {
+    setSearch(val);
+    clearTimeout(debounceRef.current);
+    if (val.length < 2) { setSuggestions([]); setShowSugg(false); return; }
+    debounceRef.current = setTimeout(async () => {
+      try {
+        const d = await Search.suggest(val);
+        setSuggestions(d.data?.suggestions || []);
+        setShowSugg(true);
+      } catch { setSuggestions([]); }
+    }, 300);
+  };
 
   return (
-    <header style={{ position: "sticky", top: 0, zIndex: 1000, background: "#1B3A6B", boxShadow: scrolled ? "0 2px 8px rgba(0,0,0,.25)" : "none" }}>
-      <div style={{ maxWidth: 1400, margin: "0 auto", padding: "0 16px", display: "flex", alignItems: "center", gap: 12, height: 60 }}>
-
-        <Link to="/" style={{ textDecoration: "none" }}>
-          <span style={{ fontSize: 22, fontWeight: 800, color: "#fff" }}>Deemona</span>
+    <nav style={navStyle}>
+      {/* Top Bar */}
+      <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 16px", maxWidth: 1400, margin: "0 auto" }}>
+        {/* Logo */}
+        <Link to="/" style={{ textDecoration: "none", marginRight: 8, flexShrink: 0 }}>
+          <div style={{ fontSize: 28, fontWeight: 900, color: "#fff", fontFamily: "Georgia,serif", letterSpacing: -1 }}>
+            Deemona
+          </div>
         </Link>
 
-        <div style={{ display: "flex", flexDirection: "column", padding: "4px 6px" }}>
-          <span style={{ fontSize: 11, color: "rgba(255,255,255,.65)" }}>Deliver to</span>
-          <span style={{ fontSize: 13, fontWeight: 700, color: "#fff" }}>India</span>
+        {/* Deliver to */}
+        <div style={{ display: "flex", flexDirection: "column", color: "#fff", fontSize: 12, flexShrink: 0, cursor: "pointer" }}
+          onClick={() => navigate("/account")}>
+          <span style={{ color: "rgba(255,255,255,.7)", fontSize: 10 }}>Deliver to</span>
+          <span style={{ fontWeight: 700, fontSize: 13 }}>India</span>
         </div>
 
-        <div ref={searchRef} style={{ flex: 1, position: "relative", display: "flex", borderRadius: 6, overflow: "hidden" }}>
-          <select
-            id="nav-cat"
-            value={searchCat}
-            onChange={e => { setSearchCat(e.target.value); if (e.target.value !== "All") navigate("/shop/" + encodeURIComponent(e.target.value)); }}
-            style={{ padding: "0 8px", background: "#f3f3f3", border: "none", fontSize: 12, color: "#555", cursor: "pointer", borderRight: "1px solid #ccc", outline: "none", height: 40, minWidth: 80 }}
-          >
+        {/* Search Bar */}
+        <form onSubmit={handleSearch} style={{ flex: 1, display: "flex", position: "relative", minWidth: 0 }}>
+          <select value={catFilter} onChange={e => setCatFilter(e.target.value)}
+            style={{ padding: "0 8px", background: "#f3f3f3", border: "none", borderRadius: "4px 0 0 4px", fontSize: 12, cursor: "pointer", flexShrink: 0, maxWidth: 100 }}>
             <option value="All">All</option>
             {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
           </select>
-          <form onSubmit={handleSearch} style={{ flex: 1, display: "flex" }}>
-            <input
-              type="text" value={query} onChange={e => setQuery(e.target.value)}
+          <div style={{ flex: 1, position: "relative" }}>
+            <input value={search} onChange={e => onSearchChange(e.target.value)}
+              onBlur={() => setTimeout(() => setShowSugg(false), 200)}
               placeholder="Search Deemona.com"
-              style={{ flex: 1, height: 40, padding: "0 14px", border: "none", fontSize: 14, outline: "none", color: "#111", background: "#fff" }}
+              style={{ width: "100%", padding: "10px 14px", border: "none", fontSize: 15, outline: "none", boxSizing: "border-box" }}
             />
-            <button type="submit" style={{ width: 50, height: 40, background: "#00ACC1", border: "none", cursor: "pointer", color: "#fff", fontSize: 13, fontWeight: 600 }}>Go</button>
-          </form>
-          {showSug && suggestions.length > 0 && (
-            <div style={{ position: "absolute", top: "110%", left: 0, right: 0, background: "#fff", border: "1px solid #ddd", borderRadius: 4, boxShadow: "0 4px 16px rgba(0,0,0,.15)", zIndex: 500 }}>
-              {suggestions.slice(0, 8).map(p => (
-                <div key={p.ProductID}
-                  onClick={() => { navigate("/product/" + p.ProductID); setShowSug(false); setQuery(""); }}
-                  style={{ display: "flex", justifyContent: "space-between", padding: "9px 16px", cursor: "pointer", fontSize: 14, color: "#111", borderBottom: "1px solid #f5f5f5" }}
-                  onMouseEnter={e => e.currentTarget.style.background = "#f5f5f5"}
-                  onMouseLeave={e => e.currentTarget.style.background = "#fff"}
-                >
-                  <span>{p.Name}</span>
-                  <span style={{ color: "#B12704", fontWeight: 600 }}>Rs.{p.Price}</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+            {showSugg && suggestions.length > 0 && (
+              <div style={{ position: "absolute", top: "100%", left: 0, right: 0, background: "#fff", border: "1px solid #ddd", borderRadius: "0 0 4px 4px", zIndex: 1000, boxShadow: "0 4px 12px rgba(0,0,0,.15)" }}>
+                {suggestions.map((s, i) => (
+                  <div key={i} onClick={() => { setSearch(s.Name); setShowSugg(false); navigate(`/product/${s.ProductID}`); }}
+                    style={{ padding: "10px 14px", cursor: "pointer", fontSize: 14, color: "#0F1111", borderBottom: "1px solid #f5f5f5" }}
+                    onMouseEnter={e => e.currentTarget.style.background = "#f7f8f8"}
+                    onMouseLeave={e => e.currentTarget.style.background = "#fff"}
+                  >{s.Name}</div>
+                ))}
+              </div>
+            )}
+          </div>
+          <button type="submit" style={{ padding: "0 16px", background: "#FF9900", border: "none", borderRadius: "0 4px 4px 0", cursor: "pointer", fontSize: 20, color: "#0F1111" }}>🔍</button>
+        </form>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-          {isAuthed ? (
-            <div ref={userRef} style={{ position: "relative" }}>
-              <button onClick={() => setUserMenu(!userMenu)}
-                style={{ ...navLink, display: "flex", flexDirection: "column", background: "none", cursor: "pointer", textAlign: "left" }}
-                onMouseEnter={e => e.currentTarget.style.borderColor = "#fff"}
-                onMouseLeave={e => e.currentTarget.style.borderColor = "transparent"}
-              >
-                <span style={{ fontSize: 11, color: "rgba(255,255,255,.8)" }}>Hello, {user?.FirstName || "Account"}</span>
-                <span style={{ fontSize: 13, fontWeight: 700, color: "#fff" }}>Account</span>
-              </button>
-              {userMenu && (
-                <div style={{ position: "absolute", top: "110%", right: 0, width: 200, background: "#fff", border: "1px solid #ddd", borderRadius: 6, boxShadow: "0 4px 20px rgba(0,0,0,.15)", zIndex: 600 }}>
-                  <div style={{ padding: "12px 16px", background: "#f5f5f5", borderBottom: "1px solid #ddd" }}>
-                    <div style={{ fontSize: 13, fontWeight: 600 }}>{user?.FirstName} {user?.LastName}</div>
-                    <div style={{ fontSize: 12, color: "#555" }}>{user?.Email}</div>
-                  </div>
-                  {[{ label: "My Orders", to: "/orders" }, { label: "Wishlist", to: "/wishlist" }, { label: "Profile", to: "/profile" }, ...(isAdmin ? [{ label: "Admin Panel", to: "/admin" }] : [])].map(item => (
-                    <Link key={item.to} to={item.to} style={{ display: "block", padding: "10px 16px", fontSize: 13, color: "#111", borderBottom: "1px solid #f5f5f5", textDecoration: "none" }}
-                      onMouseEnter={e => e.target.style.background = "#f5f5f5"}
-                      onMouseLeave={e => e.target.style.background = "transparent"}
-                    >{item.label}</Link>
-                  ))}
-                  <button onClick={handleLogout} style={{ width: "100%", padding: "10px 16px", textAlign: "left", fontSize: 13, color: "#B12704", background: "transparent", border: "none", cursor: "pointer" }}>Sign Out</button>
-                </div>
-              )}
-            </div>
-          ) : (
-            <Link to="/auth" style={{ ...navLink, display: "flex", flexDirection: "column" }}
-              onMouseEnter={e => e.currentTarget.style.borderColor = "#fff"}
-              onMouseLeave={e => e.currentTarget.style.borderColor = "transparent"}
-            >
-              <span style={{ fontSize: 11, color: "rgba(255,255,255,.8)" }}>Hello, sign in</span>
-              <span style={{ fontSize: 13, fontWeight: 700 }}>Account</span>
-            </Link>
-          )}
-
+        {/* Right side */}
+        <div style={{ display: "flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
+          <LangCountrySelector />
+          <AccountDropdown isAuthed={isAuthed} user={user} isAdmin={isAdmin} onLogout={handleLogout} />
           <Link to="/orders" style={{ ...navLink, display: "flex", flexDirection: "column" }}
             onMouseEnter={e => e.currentTarget.style.borderColor = "#fff"}
             onMouseLeave={e => e.currentTarget.style.borderColor = "transparent"}
           >
             <span style={{ fontSize: 11, color: "rgba(255,255,255,.8)" }}>Returns</span>
-            <span style={{ fontSize: 13, fontWeight: 700 }}>Orders</span>
+            <span style={{ fontSize: 13, fontWeight: 700 }}>& Orders</span>
           </Link>
-
           <Link to="/cart" style={{ ...navLink, display: "flex", alignItems: "center", gap: 6, position: "relative" }}
             onMouseEnter={e => e.currentTarget.style.borderColor = "#fff"}
             onMouseLeave={e => e.currentTarget.style.borderColor = "transparent"}
           >
             <div style={{ position: "relative" }}>
-              <svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/>
-                <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/>
-              </svg>
-              {count > 0 && <span style={{ position: "absolute", top: -8, right: -8, background: "#F0C14B", color: "#111", width: 18, height: 18, borderRadius: "50%", fontSize: 11, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center" }}>{count > 9 ? "9+" : count}</span>}
+              <span style={{ fontSize: 28 }}>🛒</span>
+              {count > 0 && (
+                <span style={{ position: "absolute", top: -4, right: -4, background: "#FF9900", color: "#111", borderRadius: "50%", width: 18, height: 18, fontSize: 11, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center" }}>{count}</span>
+              )}
             </div>
-            <span style={{ fontSize: 14, fontWeight: 700 }}>Cart</span>
+            <span style={{ fontSize: 13, fontWeight: 700 }}>Cart</span>
           </Link>
         </div>
       </div>
 
-      <div style={{ background: "#0F2D55", padding: "0 16px", display: "flex", alignItems: "center", gap: 4, minHeight: 44, overflowX: "auto", flexWrap: "nowrap" }}>
-        <button onClick={() => setMenuOpen(!menuOpen)}
-          style={{ padding: "8px 12px", color: "#fff", background: "none", border: "1px solid transparent", borderRadius: 4, fontSize: 13, fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap" }}
-          onMouseEnter={e => e.currentTarget.style.borderColor = "#fff"}
-          onMouseLeave={e => e.currentTarget.style.borderColor = "transparent"}
-        >All Categories</button>
-        {CATEGORIES.map(c => (
-          <Link key={c} to={"/shop/" + encodeURIComponent(c)}
-            style={{ padding: "8px 12px", color: "#fff", fontSize: 13, fontWeight: 500, whiteSpace: "nowrap", textDecoration: "none", border: "1px solid transparent", borderRadius: 4 }}
-            onMouseEnter={e => e.currentTarget.style.borderColor = "#fff"}
-            onMouseLeave={e => e.currentTarget.style.borderColor = "transparent"}
-          >{c}</Link>
-        ))}
-        <Link to="/shop?featured=true" style={{ padding: "8px 12px", color: "#00ACC1", fontSize: 13, fontWeight: 700, whiteSpace: "nowrap", textDecoration: "none", marginLeft: "auto" }}>Today Deals</Link>
-      </div>
-
-      {menuOpen && (
-        <div style={{ background: "#fff", borderBottom: "1px solid #ddd", padding: "16px", display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 8 }}>
-          {CATEGORIES.map(c => (
-            <Link key={c} to={"/shop/" + encodeURIComponent(c)}
-              style={{ padding: "10px 14px", borderRadius: 6, color: "#111", fontSize: 13, fontWeight: 600, textDecoration: "none" }}
-              onMouseEnter={e => e.currentTarget.style.background = "#f5f5f5"}
-              onMouseLeave={e => e.currentTarget.style.background = "transparent"}
-            >{c}</Link>
+      {/* Category Bar */}
+      <div style={{ background: "#232F3E", overflowX: "auto", scrollbarWidth: "none" }}>
+        <div style={{ display: "flex", gap: 0, padding: "0 12px", maxWidth: 1400, margin: "0 auto" }}>
+          <button onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+            style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 12px", color: "#fff", background: "none", border: "none", cursor: "pointer", fontWeight: 700, fontSize: 13, whiteSpace: "nowrap" }}>
+            ☰ All
+          </button>
+          {CATEGORIES.slice(0, 18).map(cat => (
+            <Link key={cat} to={`/shop/${encodeURIComponent(cat)}`}
+              style={{ padding: "8px 10px", color: "#fff", textDecoration: "none", fontSize: 13, whiteSpace: "nowrap", borderRadius: 4 }}
+              onMouseEnter={e => e.currentTarget.style.border = "1px solid #fff"}
+              onMouseLeave={e => e.currentTarget.style.border = "none"}
+            >{cat}</Link>
           ))}
         </div>
+      </div>
+
+      {/* Mobile Menu */}
+      {mobileMenuOpen && (
+        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.5)", zIndex: 2000 }} onClick={() => setMobileMenuOpen(false)}>
+          <div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 280, background: "#fff", overflowY: "auto" }} onClick={e => e.stopPropagation()}>
+            <div style={{ padding: "16px", background: "#232F3E", color: "#fff", fontSize: 16, fontWeight: 700 }}>
+              All Categories
+            </div>
+            {CATEGORIES.map(cat => (
+              <Link key={cat} to={`/shop/${encodeURIComponent(cat)}`}
+                onClick={() => setMobileMenuOpen(false)}
+                style={{ display: "block", padding: "12px 16px", color: "#0F1111", textDecoration: "none", borderBottom: "1px solid #f5f5f5", fontSize: 14 }}
+                onMouseEnter={e => e.currentTarget.style.background = "#f7f8f8"}
+                onMouseLeave={e => e.currentTarget.style.background = "#fff"}
+              >{cat}</Link>
+            ))}
+          </div>
+        </div>
       )}
-    </header>
+    </nav>
   );
 }
