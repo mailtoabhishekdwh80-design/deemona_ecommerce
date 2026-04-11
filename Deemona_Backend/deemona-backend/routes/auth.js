@@ -52,7 +52,7 @@ router.post('/login',
   wrap(async (req,res) => {
     const { email, password, totpCode } = req.body;
     const [rows] = await pool.execute(
-      'SELECT CustomerID,FirstName,LastName,Email,PasswordHash,AccountStatus,FailedLoginAttempts,LockedUntil,TwoFAEnabled,TwoFASecret,LoyaltyPoints,LoyaltyTier FROM Customers WHERE Email=?',
+      'SELECT CustomerID,FirstName,LastName,Email,PasswordHash,AccountStatus,FailedAttempts,LockedUntil,TwoFAEnabled,TwoFASecret,LoyaltyPoints,LoyaltyTier FROM Customers WHERE Email=?',
       [email]
     );
     if (!rows.length) return fail(res, 'Invalid credentials', 401);
@@ -64,13 +64,13 @@ router.post('/login',
 
     const valid = await bcrypt.compare(password, c.PasswordHash);
     if (!valid) {
-      const attempts = (c.FailedLoginAttempts || 0) + 1;
+      const attempts = (c.FailedAttempts || 0) + 1;
       if (attempts >= 5) {
         const lockUntil = new Date(Date.now() + 30*60*1000);
-        await pool.execute('UPDATE Customers SET FailedLoginAttempts=?,LockedUntil=? WHERE CustomerID=?', [attempts, lockUntil, c.CustomerID]);
+        await pool.execute('UPDATE Customers SET FailedAttempts=?,LockedUntil=? WHERE CustomerID=?', [attempts, lockUntil, c.CustomerID]);
         return fail(res, 'Too many failed attempts. Account locked for 30 minutes.', 429);
       }
-      await pool.execute('UPDATE Customers SET FailedLoginAttempts=? WHERE CustomerID=?', [attempts, c.CustomerID]);
+      await pool.execute('UPDATE Customers SET FailedAttempts=? WHERE CustomerID=?', [attempts, c.CustomerID]);
       return fail(res, 'Invalid credentials', 401);
     }
 
@@ -80,7 +80,7 @@ router.post('/login',
       if (!ok2fa) return fail(res, 'Invalid 2FA code', 401);
     }
 
-    await pool.execute('UPDATE Customers SET FailedLoginAttempts=0,LockedUntil=NULL,LastLogin=NOW() WHERE CustomerID=?', [c.CustomerID]);
+    await pool.execute('UPDATE Customers SET FailedAttempts=0,LockedUntil=NULL,LastLogin=NOW() WHERE CustomerID=?', [c.CustomerID]);
     const payload = userPayload(c);
     const access  = signAccess(payload);
     const refresh = generateRefreshToken();
