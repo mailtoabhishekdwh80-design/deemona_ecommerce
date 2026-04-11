@@ -8,15 +8,15 @@ const { ok, fail, wrap, paginate, validate, authenticate, adminOnly, toInt } = r
 // ══ CATEGORIES ══════════════════════════════════════════════
 
 router.get('/categories', wrap(async (req,res) => {
-  const active = req.query.includeInactive==='true' ? '1=1' : 'c.IsActive=1';
+  const active = req.query.includeInactive==='true' ? '1=1' : 'c.IsActive=true';
   const [rows] = await pool.execute(
-    `SELECT c.CategoryID,c.CategoryName,c.Description,c.ParentCategoryID,c.IsActive,
+    `SELECT c.CategoryID,c.CategoryName,c.Description,c.ParentID,c.IsActive,
             pc.CategoryName AS ParentName, COUNT(p.ProductID) AS ProductCount
      FROM Categories c
-     LEFT JOIN Categories pc ON pc.CategoryID=c.ParentCategoryID
-     LEFT JOIN Products   p  ON p.CategoryID=c.CategoryID AND p.IsActive=1
+     LEFT JOIN Categories pc ON pc.CategoryID=c.ParentID
+     LEFT JOIN Products   p  ON p.CategoryID=c.CategoryID AND p.IsActive=true
      WHERE ${active}
-     GROUP BY c.CategoryID,c.CategoryName,c.Description,c.ParentCategoryID,c.IsActive,pc.CategoryName
+     GROUP BY c.CategoryID,c.CategoryName,c.Description,c.ParentID,c.IsActive,pc.CategoryName
      ORDER BY c.CategoryName`
   );
   ok(res, rows);
@@ -26,8 +26,8 @@ router.get('/categories/:id', [param('id').isInt()], validate, wrap(async (req,r
   const [rows] = await pool.execute(
     `SELECT c.*,pc.CategoryName AS ParentName,COUNT(p.ProductID) AS ProductCount
      FROM Categories c
-     LEFT JOIN Categories pc ON pc.CategoryID=c.ParentCategoryID
-     LEFT JOIN Products   p  ON p.CategoryID=c.CategoryID AND p.IsActive=1
+     LEFT JOIN Categories pc ON pc.CategoryID=c.ParentID
+     LEFT JOIN Products   p  ON p.CategoryID=c.CategoryID AND p.IsActive=true
      WHERE c.CategoryID=? GROUP BY c.CategoryID`, [toInt(req.params.id)]
   );
   if (!rows.length) return fail(res, 'Category not found', 404);
@@ -39,11 +39,11 @@ router.get('/categories/:id/products', [param('id').isInt()], validate, wrap(asy
   const { sort='relevance' } = req.query;
   const sortMap = { price_asc:'p.Price ASC', price_desc:'p.Price DESC', rating:'p.AverageRating DESC', newest:'p.CreatedAt DESC' };
   const orderBy = sortMap[sort] || 'p.IsFeatured DESC, p.ViewsCount DESC';
-  const [[countRow]] = await pool.execute('SELECT COUNT(*) AS total FROM Products p WHERE p.CategoryID=? AND p.IsActive=1', [toInt(req.params.id)]);
+  const [[countRow]] = await pool.execute('SELECT COUNT(*) AS total FROM Products p WHERE p.CategoryID=? AND p.IsActive=true', [toInt(req.params.id)]);
   const [rows] = await pool.execute(
     `SELECT p.ProductID,p.Name,p.Price,p.MRP,p.AverageRating,p.ReviewsCount,p.StockQuantity,p.IsFeatured,p.ImageURLs,
             CASE WHEN p.MRP>0 THEN ROUND((p.MRP-p.Price)*100.0/p.MRP,0) ELSE 0 END AS DiscountPct
-     FROM Products p WHERE p.CategoryID=? AND p.IsActive=1 ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
+     FROM Products p WHERE p.CategoryID=? AND p.IsActive=true ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
     
   );
   ok(res, { products:rows, pagination:{ total:countRow.total, page, limit, pages:Math.ceil(countRow.total/limit) } });
@@ -66,8 +66,8 @@ router.put('/categories/:id', authenticate, adminOnly, [param('id').isInt()], va
     const { categoryName, description, isActive, parentCategoryID } = req.body;
     await pool.execute(
       `UPDATE Categories SET
-         CategoryName=IFNULL(?,CategoryName), Description=IFNULL(?,Description),
-         IsActive=IFNULL(?,IsActive), ParentCategoryID=IFNULL(?,ParentCategoryID)
+         CategoryName=COALESCE(?,CategoryName), Description=COALESCE(?,Description),
+         IsActive=COALESCE(?,IsActive), ParentCategoryID=COALESCE(?,ParentCategoryID)
        WHERE CategoryID=?`,
       [categoryName||null, description||null, isActive!=null?isActive:null, parentCategoryID||null, toInt(req.params.id)]
     );
@@ -77,7 +77,7 @@ router.put('/categories/:id', authenticate, adminOnly, [param('id').isInt()], va
 
 router.delete('/categories/:id', authenticate, adminOnly, [param('id').isInt()], validate,
   wrap(async (req,res) => {
-    await pool.execute('UPDATE Categories SET IsActive=0 WHERE CategoryID=?', [toInt(req.params.id)]);
+    await pool.execute('UPDATE Categories SET IsActive=false WHERE CategoryID=?', [toInt(req.params.id)]);
     ok(res, { message:'Category deactivated' });
   })
 );
@@ -87,7 +87,7 @@ router.delete('/categories/:id', authenticate, adminOnly, [param('id').isInt()],
 router.get('/products', wrap(async (req,res) => {
   const { page, limit, offset } = paginate(req.query);
   const { search, category, minPrice, maxPrice, minRating, inStock, featured, brand, sort='relevance' } = req.query;
-  const where = ['p.IsActive=1','(p.ShowPublicly=1 OR p.ShowPublicly IS NULL)']; const params = [];
+  const where = ['p.IsActive=true','(p.ShowPublicly=true OR p.ShowPublicly IS NULL)']; const params = [];
 
   if (search)   { where.push('(p.Name LIKE ? OR p.Description LIKE ? OR p.Brand LIKE ? OR p.Tags LIKE ?)'); const q=`%${search}%`; params.push(q,q,q,q); }
   if (category) { where.push('(c.CategoryName=? OR p.CategoryID=(SELECT CategoryID FROM Categories WHERE CategoryName=? LIMIT 1))'); params.push(category,category); }
@@ -95,7 +95,7 @@ router.get('/products', wrap(async (req,res) => {
   if (maxPrice) { where.push('p.Price<=?'); params.push(parseFloat(maxPrice)); }
   if (minRating){ where.push('p.AverageRating>=?'); params.push(parseFloat(minRating)); }
   if (inStock==='true') { where.push('p.StockQuantity>0'); }
-  if (featured==='true'){ where.push('p.IsFeatured=1'); }
+  if (featured==='true'){ where.push('p.IsFeatured=true'); }
   if (brand)    { where.push('p.Brand LIKE ?'); params.push(`%${brand}%`); }
 
   const sortMap = { price_asc:'p.Price ASC', price_desc:'p.Price DESC', rating:'p.AverageRating DESC', newest:'p.CreatedAt DESC', relevance:'p.IsFeatured DESC,p.ViewsCount DESC' };
@@ -105,7 +105,7 @@ router.get('/products', wrap(async (req,res) => {
     `SELECT COUNT(*) AS total FROM Products p LEFT JOIN Categories c ON c.CategoryID=p.CategoryID WHERE ${where.join(' AND ')}`, params
   );
   const [rows] = await pool.execute(
-    `SELECT p.ProductID,p.Name,p.Description,p.Price,p.MRP,p.Brand,p.SKU,
+    `SELECT p.ProductID,p.CategoryID,p.SupplierID,p.Name,p.Description,p.Price,p.MRP,p.Brand,p.SKU,
             p.AverageRating,p.ReviewsCount,p.StockQuantity,p.IsFeatured,p.ImageURLs,
             c.CategoryName,
             CASE WHEN p.MRP>0 THEN ROUND((p.MRP-p.Price)*100.0/p.MRP,0) ELSE 0 END AS DiscountPct
@@ -118,18 +118,18 @@ router.get('/products', wrap(async (req,res) => {
 
 router.get('/products/:id', [param('id').isInt()], validate, wrap(async (req,res) => {
   const id = toInt(req.params.id);
-  await pool.execute('UPDATE Products SET ViewsCount=IFNULL(ViewsCount,0)+1 WHERE ProductID=?', [id]);
+  await pool.execute('UPDATE Products SET ViewsCount=COALESCE(ViewsCount,0)+1 WHERE ProductID=?', [id]);
   const [rows] = await pool.execute(
-    `SELECT p.*,c.CategoryName,s.CompanyName AS SupplierName
+    `SELECT p.*,c.CategoryName,s.Name AS SupplierName
      FROM Products p
      LEFT JOIN Categories c ON c.CategoryID=p.CategoryID
      LEFT JOIN Suppliers   s ON s.SupplierID=p.SupplierID
-     WHERE p.ProductID=? AND p.IsActive=1`, [id]
+     WHERE p.ProductID=? AND p.IsActive=true`, [id]
   );
   if (!rows.length) return fail(res, 'Product not found', 404);
   const [related] = await pool.execute(
     `SELECT ProductID,Name,Price,MRP,AverageRating,ReviewsCount,StockQuantity,ImageURLs
-     FROM Products WHERE CategoryID=? AND ProductID!=? AND IsActive=1
+     FROM Products WHERE CategoryID=? AND ProductID!=? AND IsActive=true
      ORDER BY AverageRating DESC LIMIT 6`, [rows[0].CategoryID, id]
   );
   ok(res, { ...rows[0], related });
@@ -174,10 +174,10 @@ router.put('/products/:id', authenticate, adminOnly, [param('id').isInt()], vali
       await pool.execute('INSERT INTO ProductPriceHistory(ProductID,OldPrice,NewPrice,ChangeReason) VALUES(?,?,?,?)', [id, old[0].Price, price, 'Admin update']);
     await pool.execute(
       `UPDATE Products SET
-         Name=IFNULL(?,Name),Description=IFNULL(?,Description),SKU=IFNULL(?,SKU),Brand=IFNULL(?,Brand),
-         CategoryID=IFNULL(?,CategoryID),Price=IFNULL(?,Price),MRP=IFNULL(?,MRP),CostPrice=IFNULL(?,CostPrice),
-         StockQuantity=IFNULL(?,StockQuantity),ReorderLevel=IFNULL(?,ReorderLevel),Tags=IFNULL(?,Tags),
-         IsFeatured=IFNULL(?,IsFeatured),IsActive=IFNULL(?,IsActive),ShowPublicly=IFNULL(?,ShowPublicly),UpdatedAt=NOW()
+         Name=COALESCE(?,Name),Description=COALESCE(?,Description),SKU=COALESCE(?,SKU),Brand=COALESCE(?,Brand),
+         CategoryID=COALESCE(?,CategoryID),Price=COALESCE(?,Price),MRP=COALESCE(?,MRP),CostPrice=COALESCE(?,CostPrice),
+         StockQuantity=COALESCE(?,StockQuantity),ReorderLevel=COALESCE(?,ReorderLevel),Tags=COALESCE(?,Tags),
+         IsFeatured=COALESCE(?,IsFeatured),IsActive=COALESCE(?,IsActive),ShowPublicly=COALESCE(?,ShowPublicly),UpdatedAt=NOW()
        WHERE ProductID=?`,
       [name||null,description||null,sku||null,brand||null,categoryID||null,price||null,mrp||null,costPrice||null,stockQuantity!=null?stockQuantity:null,reorderLevel||null,tags||null,isFeatured!=null?isFeatured:null,isActive!=null?isActive:null,showPublicly!=null?showPublicly:null,id]
     );
@@ -201,7 +201,7 @@ router.patch('/products/:id/stock', authenticate, adminOnly, [param('id').isInt(
 
 router.delete('/products/:id', authenticate, adminOnly, [param('id').isInt()], validate,
   wrap(async (req,res) => {
-    await pool.execute('UPDATE Products SET IsActive=0,UpdatedAt=NOW() WHERE ProductID=?', [toInt(req.params.id)]);
+    await pool.execute('UPDATE Products SET IsActive=false,UpdatedAt=NOW() WHERE ProductID=?', [toInt(req.params.id)]);
     ok(res, { message:'Product deactivated' });
   })
 );
@@ -211,7 +211,7 @@ router.delete('/products/:id', authenticate, adminOnly, [param('id').isInt()], v
 router.get('/inventory', authenticate, adminOnly, wrap(async (req,res) => {
   const { page, limit, offset } = paginate(req.query);
   const { lowStock, category, search } = req.query;
-  const where = ['p.IsActive=1']; const params = [];
+  const where = ['p.IsActive=true']; const params = [];
   if (lowStock==='true') { where.push('p.StockQuantity<=p.ReorderLevel'); }
   if (category) { where.push('c.CategoryName=?'); params.push(category); }
   if (search)   { where.push('(p.Name LIKE ? OR p.SKU LIKE ?)'); const q=`%${search}%`; params.push(q,q); }
@@ -230,7 +230,7 @@ router.get('/inventory/alerts/all', authenticate, adminOnly, wrap(async (req,res
     `SELECT p.ProductID,p.Name,p.SKU,p.Brand,c.CategoryName,p.StockQuantity,p.ReorderLevel,
             CASE WHEN p.StockQuantity=0 THEN 'out_of_stock' ELSE 'low_stock' END AS AlertType
      FROM Products p LEFT JOIN Categories c ON c.CategoryID=p.CategoryID
-     WHERE p.IsActive=1 AND p.StockQuantity<=p.ReorderLevel ORDER BY p.StockQuantity ASC`
+     WHERE p.IsActive=true AND p.StockQuantity<=p.ReorderLevel ORDER BY p.StockQuantity ASC`
   );
   ok(res, rows);
 }));
@@ -250,14 +250,14 @@ router.get('/inventory/:id', authenticate, adminOnly, [param('id').isInt()], val
 
 router.post('/inventory', authenticate, adminOnly, wrap(async (req,res) => {
   const { productID, stockQuantity, reorderLevel } = req.body;
-  await pool.execute('UPDATE Products SET StockQuantity=?,ReorderLevel=IFNULL(?,ReorderLevel),UpdatedAt=NOW() WHERE ProductID=?', [stockQuantity, reorderLevel||null, productID]);
+  await pool.execute('UPDATE Products SET StockQuantity=?,ReorderLevel=COALESCE(?,ReorderLevel),UpdatedAt=NOW() WHERE ProductID=?', [stockQuantity, reorderLevel||null, productID]);
   ok(res, { message:'Inventory updated' });
 }));
 
 router.put('/inventory/:id', authenticate, adminOnly, [param('id').isInt()], validate,
   wrap(async (req,res) => {
     const { StockQuantity, ReorderLevel } = req.body;
-    await pool.execute('UPDATE Products SET StockQuantity=IFNULL(?,StockQuantity),ReorderLevel=IFNULL(?,ReorderLevel),UpdatedAt=NOW() WHERE ProductID=?',
+    await pool.execute('UPDATE Products SET StockQuantity=COALESCE(?,StockQuantity),ReorderLevel=COALESCE(?,ReorderLevel),UpdatedAt=NOW() WHERE ProductID=?',
       [StockQuantity!=null?StockQuantity:null, ReorderLevel!=null?ReorderLevel:null, toInt(req.params.id)]);
     ok(res, { message:'Inventory updated' });
   })

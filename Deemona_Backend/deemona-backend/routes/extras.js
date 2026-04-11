@@ -64,7 +64,7 @@ router.patch('/reviews/:id/helpful', authenticate, [param('id').isInt()], valida
 router.patch('/admin/reviews/:id', authenticate, adminOnly, [param('id').isInt()], validate,
   wrap(async (req,res) => {
     const { moderationStatus, reply } = req.body;
-    await pool.execute('UPDATE Reviews SET ModerationStatus=IFNULL(?,ModerationStatus),Reply=IFNULL(?,Reply),ReplyDate=IF(? IS NOT NULL,NOW(),ReplyDate),UpdatedAt=NOW() WHERE ReviewID=?',
+    await pool.execute('UPDATE Reviews SET ModerationStatus=COALESCE(?,ModerationStatus),Reply=COALESCE(?,Reply),ReplyDate=IF(? IS NOT NULL,NOW(),ReplyDate),UpdatedAt=NOW() WHERE ReviewID=?',
       [moderationStatus||null, reply||null, reply||null, toInt(req.params.id)]);
     if (moderationStatus==='approved') {
       const [[r]] = await pool.execute('SELECT ProductID FROM Reviews WHERE ReviewID=?', [toInt(req.params.id)]);
@@ -101,7 +101,7 @@ router.get('/wishlist', authenticate, wrap(async (req,res) => {
   const [rows] = await pool.execute(
     `SELECT w.WishlistID,p.ProductID,p.Name,p.Price,p.MRP,p.Brand,p.AverageRating,p.StockQuantity,p.ImageURLs,c.CategoryName
      FROM Wishlist w INNER JOIN Products p ON p.ProductID=w.ProductID LEFT JOIN Categories c ON c.CategoryID=p.CategoryID
-     WHERE w.CustomerID=? AND p.IsActive=1 ORDER BY w.AddedAt DESC`, [req.user.id]
+     WHERE w.CustomerID=? AND p.IsActive=true ORDER BY w.AddedAt DESC`, [req.user.id]
   );
   ok(res, rows);
 }));
@@ -110,7 +110,7 @@ router.post('/wishlist/:productId', authenticate, [param('productId').isInt()], 
   wrap(async (req,res) => {
     const [[ex]] = await pool.execute('SELECT 1 FROM Wishlist WHERE CustomerID=? AND ProductID=?', [req.user.id, toInt(req.params.productId)]);
     if (ex) return fail(res, 'Already in wishlist', 409);
-    const [[p]] = await pool.execute('SELECT 1 FROM Products WHERE ProductID=? AND IsActive=1', [toInt(req.params.productId)]);
+    const [[p]] = await pool.execute('SELECT 1 FROM Products WHERE ProductID=? AND IsActive=true', [toInt(req.params.productId)]);
     if (!p) return fail(res, 'Product not found', 404);
     await pool.execute('INSERT INTO Wishlist(CustomerID,ProductID) VALUES(?,?)', [req.user.id, toInt(req.params.productId)]);
     ok(res, { message:'Added to wishlist' }, 201);
@@ -132,7 +132,7 @@ router.delete('/wishlist', authenticate, wrap(async (req,res) => {
 router.post('/wishlist/:productId/move-to-cart', authenticate, [param('productId').isInt()], validate,
   wrap(async (req,res) => {
     const pid = toInt(req.params.productId);
-    const [[p]] = await pool.execute('SELECT Price,StockQuantity FROM Products WHERE ProductID=? AND IsActive=1', [pid]);
+    const [[p]] = await pool.execute('SELECT Price,StockQuantity FROM Products WHERE ProductID=? AND IsActive=true', [pid]);
     if (!p) return fail(res, 'Product not found', 404);
     if (p.StockQuantity < 1) return fail(res, 'Product out of stock', 400);
     let [cart] = await pool.execute('SELECT CartID FROM Carts WHERE CustomerID=?', [req.user.id]);
@@ -149,7 +149,7 @@ router.post('/wishlist/:productId/move-to-cart', authenticate, [param('productId
 // ══ DISCOUNTS ══════════════════════════════════════════════
 
 router.get('/discounts/active', wrap(async (req,res) => {
-  const [rows] = await pool.execute("SELECT DiscountID,Code,Description,DiscountType,DiscountPercentage,DiscountAmount,MinOrderValue,MaxDiscountAmount,StartDate,EndDate FROM Discounts WHERE ActiveStatus=1 AND NOW() BETWEEN StartDate AND EndDate AND ShowPublicly=1 ORDER BY DiscountPercentage DESC");
+  const [rows] = await pool.execute("SELECT DiscountID,Code,Description,DiscountType,DiscountPercentage,DiscountAmount,MinOrderValue,MaxDiscountAmount,StartDate,EndDate FROM Discounts WHERE ActiveStatus=1 AND NOW() BETWEEN StartDate AND EndDate AND ShowPublicly=true ORDER BY DiscountPercentage DESC");
   ok(res, rows);
 }));
 
@@ -201,7 +201,7 @@ router.put('/admin/discounts/:id', authenticate, adminOnly, [param('id').isInt()
   wrap(async (req,res) => {
     const { description,discountPercentage,discountAmount,minOrderValue,maxDiscountAmount,usageLimit,startDate,endDate,activeStatus,showPublicly } = req.body;
     await pool.execute(
-      'UPDATE Discounts SET Description=IFNULL(?,Description),DiscountPercentage=IFNULL(?,DiscountPercentage),DiscountAmount=IFNULL(?,DiscountAmount),MinOrderValue=IFNULL(?,MinOrderValue),MaxDiscountAmount=IFNULL(?,MaxDiscountAmount),UsageLimit=IFNULL(?,UsageLimit),StartDate=IFNULL(?,StartDate),EndDate=IFNULL(?,EndDate),ActiveStatus=IFNULL(?,ActiveStatus),ShowPublicly=IFNULL(?,ShowPublicly),UpdatedAt=NOW() WHERE DiscountID=?',
+      'UPDATE Discounts SET Description=COALESCE(?,Description),DiscountPercentage=COALESCE(?,DiscountPercentage),DiscountAmount=COALESCE(?,DiscountAmount),MinOrderValue=COALESCE(?,MinOrderValue),MaxDiscountAmount=COALESCE(?,MaxDiscountAmount),UsageLimit=COALESCE(?,UsageLimit),StartDate=COALESCE(?,StartDate),EndDate=COALESCE(?,EndDate),ActiveStatus=COALESCE(?,ActiveStatus),ShowPublicly=COALESCE(?,ShowPublicly),UpdatedAt=NOW() WHERE DiscountID=?',
       [description||null,discountPercentage||null,discountAmount||null,minOrderValue||null,maxDiscountAmount||null,usageLimit||null,startDate||null,endDate||null,activeStatus!=null?activeStatus:null,showPublicly!=null?showPublicly:null,toInt(req.params.id)]
     );
     ok(res, { message:'Discount updated' });
@@ -220,7 +220,7 @@ router.delete('/admin/discounts/:id', authenticate, adminOnly, [param('id').isIn
 router.get('/affiliates', authenticate, adminOnly, wrap(async (req,res) => {
   const { page, limit, offset } = paginate(req.query);
   const [[countRow]] = await pool.execute('SELECT COUNT(*) AS total FROM Affiliates');
-  const [rows] = await pool.execute('SELECT a.*,COUNT(ac.ConversionID) AS Conversions,IFNULL(SUM(ac.CommissionEarned),0) AS TotalEarned FROM Affiliates a LEFT JOIN AffiliateConversions ac ON ac.AffiliateID=a.AffiliateID GROUP BY a.AffiliateID ORDER BY a.CreatedAt DESC LIMIT ? OFFSET ?', [limit,offset]);
+  const [rows] = await pool.execute('SELECT a.*,COUNT(ac.ConversionID) AS Conversions,COALESCE(SUM(ac.CommissionEarned),0) AS TotalEarned FROM Affiliates a LEFT JOIN AffiliateConversions ac ON ac.AffiliateID=a.AffiliateID GROUP BY a.AffiliateID ORDER BY a.CreatedAt DESC LIMIT ? OFFSET ?', [limit,offset]);
   ok(res, { affiliates:rows, pagination:{total:countRow.total,page,limit,pages:Math.ceil(countRow.total/limit)} });
 }));
 
@@ -274,7 +274,7 @@ router.get('/search/autocomplete', wrap(async (req,res) => {
   const { q } = req.query;
   if (!q || q.length<2) return ok(res, []);
   const [rows] = await pool.execute(
-    "SELECT ProductID,Name,Price,Brand,ImageURLs FROM Products WHERE IsActive=1 AND (Name LIKE ? OR Brand LIKE ? OR Tags LIKE ?) AND (ShowPublicly=1 OR ShowPublicly IS NULL) ORDER BY ViewsCount DESC LIMIT 8",
+    "SELECT ProductID,Name,Price,Brand,ImageURLs FROM Products WHERE IsActive=true AND (Name LIKE ? OR Brand LIKE ? OR Tags LIKE ?) AND (ShowPublicly=true OR ShowPublicly IS NULL) ORDER BY ViewsCount DESC LIMIT 8",
     [`%${q}%`,`%${q}%`,`%${q}%`]
   );
   ok(res, rows);
@@ -285,7 +285,7 @@ router.get('/search', wrap(async (req,res) => {
   const { category, minPrice, maxPrice, sort='relevance' } = req.query;
   if (!q?.trim()) return fail(res, 'Search query required', 400);
   const searchTerm = `%${q.trim()}%`;
-  const where = ['p.IsActive=1','(p.ShowPublicly=1 OR p.ShowPublicly IS NULL)','(p.Name LIKE ? OR p.Description LIKE ? OR p.Brand LIKE ? OR p.Tags LIKE ? OR c.CategoryName LIKE ?)'];
+  const where = ['p.IsActive=true','(p.ShowPublicly=true OR p.ShowPublicly IS NULL)','(p.Name LIKE ? OR p.Description LIKE ? OR p.Brand LIKE ? OR p.Tags LIKE ? OR c.CategoryName LIKE ?)'];
   const params = [searchTerm,searchTerm,searchTerm,searchTerm,searchTerm];
   if (category) { where.push('c.CategoryName=?'); params.push(category); }
   if (minPrice) { where.push('p.Price>=?'); params.push(parseFloat(minPrice)); }
@@ -309,11 +309,11 @@ router.get('/admin/dashboard', authenticate, adminOnly, wrap(async (req,res) => 
     pool.execute(`SELECT
       (SELECT COUNT(*) FROM Customers WHERE AccountStatus='active') AS TotalCustomers,
       (SELECT COUNT(*) FROM Orders) AS TotalOrders,
-      (SELECT IFNULL(SUM(TotalAmount),0) FROM Orders WHERE Status NOT IN ('cancelled','refunded')) AS TotalRevenue,
+      (SELECT COALESCE(SUM(TotalAmount),0) FROM Orders WHERE Status NOT IN ('cancelled','refunded')) AS TotalRevenue,
       (SELECT COUNT(*) FROM Orders WHERE Status='pending') AS PendingOrders,
-      (SELECT IFNULL(AVG(TotalAmount),0) FROM Orders WHERE Status NOT IN ('cancelled','refunded')) AS AvgOrderValue,
-      (SELECT COUNT(*) FROM Products WHERE StockQuantity<=ReorderLevel AND IsActive=1) AS LowStockItems,
-      (SELECT IFNULL(AVG(AverageRating),0) FROM Products WHERE IsActive=1 AND ReviewsCount>0) AS AvgRating`),
+      (SELECT COALESCE(AVG(TotalAmount),0) FROM Orders WHERE Status NOT IN ('cancelled','refunded')) AS AvgOrderValue,
+      (SELECT COUNT(*) FROM Products WHERE StockQuantity<=ReorderLevel AND IsActive=true) AS LowStockItems,
+      (SELECT COALESCE(AVG(AverageRating),0) FROM Products WHERE IsActive=true AND ReviewsCount>0) AS AvgRating`),
     pool.execute('SELECT Status,COUNT(*) AS Count FROM Orders GROUP BY Status'),
     pool.execute(`SELECT p.ProductID,p.Name,p.Price,c.CategoryName,SUM(oi.Quantity) AS TotalSold,SUM(oi.Quantity*oi.UnitPrice) AS Revenue
                   FROM OrderItems oi INNER JOIN Products p ON p.ProductID=oi.ProductID LEFT JOIN Categories c ON c.CategoryID=p.CategoryID
@@ -332,8 +332,8 @@ router.get('/admin/dashboard', authenticate, adminOnly, wrap(async (req,res) => 
 router.get('/admin/analytics/revenue', authenticate, adminOnly, wrap(async (req,res) => {
   const days = parseInt(req.query.days||30);
   const [daily,byMethod,refundRate] = await Promise.all([
-    pool.execute(`SELECT DATE(OrderDate) AS Date,COUNT(*) AS Orders,IFNULL(SUM(TotalAmount),0) AS Revenue FROM Orders WHERE Status NOT IN ('cancelled','refunded') AND OrderDate>=DATE_SUB(NOW(),INTERVAL ? DAY) GROUP BY DATE(OrderDate) ORDER BY Date ASC`, [days]),
-    pool.execute(`SELECT PaymentMethod,COUNT(*) AS Orders,IFNULL(SUM(TotalAmount),0) AS Revenue FROM Orders WHERE Status NOT IN ('cancelled','refunded') AND OrderDate>=DATE_SUB(NOW(),INTERVAL ? DAY) GROUP BY PaymentMethod ORDER BY Revenue DESC`, [days]),
+    pool.execute(`SELECT DATE(OrderDate) AS Date,COUNT(*) AS Orders,COALESCE(SUM(TotalAmount),0) AS Revenue FROM Orders WHERE Status NOT IN ('cancelled','refunded') AND OrderDate>=DATE_SUB(NOW(),INTERVAL ? DAY) GROUP BY DATE(OrderDate) ORDER BY Date ASC`, [days]),
+    pool.execute(`SELECT PaymentMethod,COUNT(*) AS Orders,COALESCE(SUM(TotalAmount),0) AS Revenue FROM Orders WHERE Status NOT IN ('cancelled','refunded') AND OrderDate>=DATE_SUB(NOW(),INTERVAL ? DAY) GROUP BY PaymentMethod ORDER BY Revenue DESC`, [days]),
     pool.execute(`SELECT ROUND(COUNT(CASE WHEN Status IN ('returned','refunded') THEN 1 END)*100.0/NULLIF(COUNT(*),0),2) AS RefundRate FROM Orders WHERE OrderDate>=DATE_SUB(NOW(),INTERVAL ? DAY)`, [days]),
   ]);
   ok(res, { daily:daily[0], byMethod:byMethod[0], refundRate:refundRate[0][0]?.RefundRate||0, period:days });

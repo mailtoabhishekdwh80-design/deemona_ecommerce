@@ -296,7 +296,7 @@ router.patch('/:id/status', authenticate, adminOnly,
   wrap(async (req,res) => {
     const { status, transactionReference, gatewayResponse } = req.body;
     await pool.execute(
-      'UPDATE Payments SET PaymentStatus=?,TransactionReference=IFNULL(?,TransactionReference),GatewayResponse=IFNULL(?,GatewayResponse),PaymentDate=IF(?="completed",NOW(),PaymentDate),UpdatedAt=NOW() WHERE PaymentID=?',
+      'UPDATE Payments SET PaymentStatus=?,TransactionReference=COALESCE(?,TransactionReference),GatewayResponse=COALESCE(?,GatewayResponse),PaymentDate=IF(?="completed",NOW(),PaymentDate),UpdatedAt=NOW() WHERE PaymentID=?',
       [status, transactionReference||null, gatewayResponse?JSON.stringify(gatewayResponse):null, status, toInt(req.params.id)]
     );
     if (status==='completed') {
@@ -321,18 +321,18 @@ router.get('/admin/stats', authenticate, adminOnly, wrap(async (req,res) => {
   const e = new Date(req.query.to   || Date.now());
   const [volume, methodBreakdown, failureReasons, refundStats] = await Promise.all([
     pool.execute(`SELECT COUNT(*) AS TotalAttempts, SUM(PaymentStatus='completed') AS Successful, SUM(PaymentStatus='failed') AS Failed,
-                  IFNULL(SUM(CASE WHEN PaymentStatus='completed' THEN Amount ELSE 0 END),0) AS TotalVolume,
-                  IFNULL(SUM(CASE WHEN PaymentStatus='refunded' THEN RefundAmount ELSE 0 END),0) AS TotalRefunded,
+                  COALESCE(SUM(CASE WHEN PaymentStatus='completed' THEN Amount ELSE 0 END),0) AS TotalVolume,
+                  COALESCE(SUM(CASE WHEN PaymentStatus='refunded' THEN RefundAmount ELSE 0 END),0) AS TotalRefunded,
                   ROUND(SUM(PaymentStatus='completed')*100.0/NULLIF(COUNT(*),0),2) AS SuccessRate
                   FROM Payments WHERE CreatedAt BETWEEN ? AND ?`, [s,e]),
     pool.execute(`SELECT PaymentMethod,COUNT(*) AS Attempts,SUM(PaymentStatus='completed') AS Successful,
-                  IFNULL(SUM(CASE WHEN PaymentStatus='completed' THEN Amount END),0) AS Volume
+                  COALESCE(SUM(CASE WHEN PaymentStatus='completed' THEN Amount END),0) AS Volume
                   FROM Payments WHERE CreatedAt BETWEEN ? AND ? GROUP BY PaymentMethod ORDER BY Volume DESC`, [s,e]),
     pool.execute(`SELECT FailureCode,FailureReason,COUNT(*) AS Occurrences FROM Payments
                   WHERE PaymentStatus='failed' AND FailureCode IS NOT NULL AND CreatedAt BETWEEN ? AND ?
                   GROUP BY FailureCode,FailureReason ORDER BY Occurrences DESC LIMIT 10`, [s,e]),
     pool.execute(`SELECT COUNT(CASE WHEN RefundAmount IS NOT NULL THEN 1 END) AS RefundCount,
-                  IFNULL(SUM(RefundAmount),0) AS RefundVolume FROM Payments WHERE CreatedAt BETWEEN ? AND ?`, [s,e]),
+                  COALESCE(SUM(RefundAmount),0) AS RefundVolume FROM Payments WHERE CreatedAt BETWEEN ? AND ?`, [s,e]),
   ]);
   ok(res, { period:{from:s,to:e}, volume:volume[0][0], methodBreakdown:methodBreakdown[0], failureReasons:failureReasons[0], refundStats:refundStats[0][0] });
 }));

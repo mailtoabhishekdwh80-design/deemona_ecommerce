@@ -19,7 +19,7 @@ router.get('/', authenticate, adminOnly, wrap(async (req, res) => {
   const { page, limit, offset } = paginate(req.query);
   const { search, category, status, supplier, sort = 'stock_asc' } = req.query;
 
-  const where  = ['p.IsActive=1'];
+  const where  = ['p.IsActive=true'];
   const params = [];
 
   if (search) {
@@ -54,9 +54,9 @@ router.get('/', authenticate, adminOnly, wrap(async (req, res) => {
     `SELECT
        p.ProductID, p.Name, p.SKU, p.Brand,
        c.CategoryName,
-       s.CompanyName AS SupplierName,
+       s.Name AS SupplierName,
        p.StockQuantity, p.ReorderLevel, p.ReservedQty,
-       (p.StockQuantity - IFNULL(p.ReservedQty,0)) AS AvailableQty,
+       (p.StockQuantity - COALESCE(p.ReservedQty,0)) AS AvailableQty,
        p.CostPrice, p.Price,
        (p.StockQuantity * p.CostPrice) AS StockValue,
        p.Weight, p.UpdatedAt,
@@ -88,13 +88,13 @@ router.get('/summary', authenticate, adminOnly, wrap(async (req, res) => {
     SELECT
       COUNT(*)                                                   AS totalSKUs,
       SUM(StockQuantity)                                         AS totalUnits,
-      SUM(StockQuantity * IFNULL(CostPrice,0))                   AS totalStockValue,
+      SUM(StockQuantity * COALESCE(CostPrice,0))                   AS totalStockValue,
       SUM(CASE WHEN StockQuantity = 0 THEN 1 ELSE 0 END)        AS outOfStock,
       SUM(CASE WHEN StockQuantity > 0
                AND StockQuantity <= ReorderLevel THEN 1 ELSE 0 END) AS lowStock,
       SUM(CASE WHEN StockQuantity > ReorderLevel THEN 1 ELSE 0 END) AS inStock,
       SUM(CASE WHEN StockQuantity > ReorderLevel*5 THEN 1 ELSE 0 END) AS overstock
-    FROM Products WHERE IsActive=1
+    FROM Products WHERE IsActive=true
   `);
 
   const [topValue] = await pool.execute(`
@@ -103,7 +103,7 @@ router.get('/summary', authenticate, adminOnly, wrap(async (req, res) => {
            c.CategoryName
     FROM Products p
     LEFT JOIN Categories c ON c.CategoryID=p.CategoryID
-    WHERE p.IsActive=1 AND p.CostPrice > 0
+    WHERE p.IsActive=true AND p.CostPrice > 0
     ORDER BY StockValue DESC LIMIT 5
   `);
 
@@ -124,7 +124,7 @@ router.get('/alerts', authenticate, adminOnly, wrap(async (req, res) => {
     SELECT
       p.ProductID, p.Name, p.SKU, p.Brand,
       c.CategoryName,
-      s.CompanyName AS SupplierName,
+      s.Name AS SupplierName,
       s.ContactEmail AS SupplierEmail,
       p.StockQuantity, p.ReorderLevel,
       CASE
@@ -137,7 +137,7 @@ router.get('/alerts', authenticate, adminOnly, wrap(async (req, res) => {
     FROM Products p
     LEFT JOIN Categories c ON c.CategoryID=p.CategoryID
     LEFT JOIN Suppliers   s ON s.SupplierID=p.SupplierID
-    WHERE p.IsActive=1 AND p.StockQuantity <= p.ReorderLevel
+    WHERE p.IsActive=true AND p.StockQuantity <= p.ReorderLevel
     ORDER BY p.StockQuantity ASC
   `);
   ok(res, rows);
@@ -156,7 +156,7 @@ router.get('/valuation', authenticate, adminOnly, wrap(async (req, res) => {
       SUM(p.StockQuantity * (p.Price - p.CostPrice)) AS PotentialProfit
     FROM Products p
     LEFT JOIN Categories c ON c.CategoryID=p.CategoryID
-    WHERE p.IsActive=1
+    WHERE p.IsActive=true
     GROUP BY c.CategoryID, c.CategoryName
     ORDER BY CostValue DESC
   `);
@@ -167,7 +167,7 @@ router.get('/valuation', authenticate, adminOnly, wrap(async (req, res) => {
       SUM(StockQuantity * Price)      AS TotalRetailValue,
       SUM(StockQuantity * (Price - CostPrice)) AS TotalPotentialProfit,
       SUM(StockQuantity)              AS TotalUnits
-    FROM Products WHERE IsActive=1
+    FROM Products WHERE IsActive=true
   `);
 
   ok(res, { byCategory, totals });
@@ -184,11 +184,11 @@ router.get('/:id', authenticate, adminOnly, [param('id').isInt()], validate,
     const id = toInt(req.params.id);
 
     const [rows] = await pool.execute(`
-      SELECT p.*, c.CategoryName, s.CompanyName AS SupplierName,
+      SELECT p.*, c.CategoryName, s.Name AS SupplierName,
              s.ContactEmail AS SupplierEmail, s.City AS SupplierCity,
              (p.StockQuantity * p.CostPrice)  AS StockCostValue,
              (p.StockQuantity * p.Price)      AS StockRetailValue,
-             (p.StockQuantity - IFNULL(p.ReservedQty,0)) AS AvailableQty,
+             (p.StockQuantity - COALESCE(p.ReservedQty,0)) AS AvailableQty,
              CASE
                WHEN p.StockQuantity = 0                    THEN 'out_of_stock'
                WHEN p.StockQuantity <= p.ReorderLevel      THEN 'low_stock'
@@ -198,7 +198,7 @@ router.get('/:id', authenticate, adminOnly, [param('id').isInt()], validate,
       FROM Products p
       LEFT JOIN Categories c ON c.CategoryID=p.CategoryID
       LEFT JOIN Suppliers   s ON s.SupplierID=p.SupplierID
-      WHERE p.ProductID=? AND p.IsActive=1
+      WHERE p.ProductID=? AND p.IsActive=true
     `, [id]);
 
     if (!rows.length) return fail(res, 'Product not found', 404);
@@ -229,7 +229,7 @@ router.patch('/:id/stock', authenticate, adminOnly,
     const qty = parseInt(quantity);
 
     const [old] = await pool.execute(
-      'SELECT StockQuantity, ReservedQty, Name FROM Products WHERE ProductID=? AND IsActive=1', [id]
+      'SELECT StockQuantity, ReservedQty, Name FROM Products WHERE ProductID=? AND IsActive=true', [id]
     );
     if (!old.length) return fail(res, 'Product not found', 404);
 
@@ -300,7 +300,7 @@ router.post('/bulk-adjust', authenticate, adminOnly,
         }
 
         const [[old]] = await conn.execute(
-          'SELECT StockQuantity, Name FROM Products WHERE ProductID=? AND IsActive=1', [id]
+          'SELECT StockQuantity, Name FROM Products WHERE ProductID=? AND IsActive=true', [id]
         );
         if (!old) { results.failed.push({ productID, error: 'Not found' }); continue; }
 
@@ -334,11 +334,11 @@ router.post('/bulk-adjust', authenticate, adminOnly,
 // GET /api/inventory/suppliers/all
 router.get('/suppliers/all', authenticate, adminOnly, wrap(async (req, res) => {
   const { search } = req.query;
-  const where  = ['s.IsActive=1'];
+  const where  = ['s.IsActive=true'];
   const params = [];
 
   if (search) {
-    where.push('(s.CompanyName LIKE ? OR s.ContactEmail LIKE ? OR s.City LIKE ?)');
+    where.push('(s.Name LIKE ? OR s.ContactEmail LIKE ? OR s.City LIKE ?)');
     const q = `%${search}%`;
     params.push(q, q, q);
   }
@@ -349,10 +349,10 @@ router.get('/suppliers/all', authenticate, adminOnly, wrap(async (req, res) => {
            SUM(p.StockQuantity)                       AS TotalStock,
            SUM(p.StockQuantity * p.CostPrice)         AS TotalStockValue
     FROM Suppliers s
-    LEFT JOIN Products p ON p.SupplierID=s.SupplierID AND p.IsActive=1
+    LEFT JOIN Products p ON p.SupplierID=s.SupplierID AND p.IsActive=true
     WHERE ${where.join(' AND ')}
     GROUP BY s.SupplierID
-    ORDER BY s.CompanyName
+    ORDER BY s.Name
   `, params);
 
   ok(res, rows);
@@ -362,13 +362,13 @@ router.get('/suppliers/all', authenticate, adminOnly, wrap(async (req, res) => {
 router.get('/suppliers/:id', authenticate, adminOnly, [param('id').isInt()], validate,
   wrap(async (req, res) => {
     const [[supplier]] = await pool.execute(
-      'SELECT * FROM Suppliers WHERE SupplierID=? AND IsActive=1', [toInt(req.params.id)]
+      'SELECT * FROM Suppliers WHERE SupplierID=? AND IsActive=true', [toInt(req.params.id)]
     );
     if (!supplier) return fail(res, 'Supplier not found', 404);
 
     const [products] = await pool.execute(`
       SELECT ProductID, Name, SKU, StockQuantity, ReorderLevel, CostPrice, Price
-      FROM Products WHERE SupplierID=? AND IsActive=1 ORDER BY Name
+      FROM Products WHERE SupplierID=? AND IsActive=true ORDER BY Name
     `, [toInt(req.params.id)]);
 
     ok(res, { ...supplier, products });
@@ -411,19 +411,19 @@ router.put('/suppliers/:id', authenticate, adminOnly, [param('id').isInt()], val
 
     await pool.execute(`
       UPDATE Suppliers SET
-        CompanyName   = IFNULL(?,CompanyName),
-        ContactName   = IFNULL(?,ContactName),
-        ContactEmail  = IFNULL(?,ContactEmail),
-        ContactPhone  = IFNULL(?,ContactPhone),
-        Address       = IFNULL(?,Address),
-        City          = IFNULL(?,City),
-        State         = IFNULL(?,State),
-        Country       = IFNULL(?,Country),
-        GSTNumber     = IFNULL(?,GSTNumber),
-        PaymentTerms  = IFNULL(?,PaymentTerms),
-        LeadTimeDays  = IFNULL(?,LeadTimeDays),
-        Notes         = IFNULL(?,Notes),
-        IsActive      = IFNULL(?,IsActive)
+        CompanyName   = COALESCE(?,CompanyName),
+        ContactName   = COALESCE(?,ContactName),
+        ContactEmail  = COALESCE(?,ContactEmail),
+        ContactPhone  = COALESCE(?,ContactPhone),
+        Address       = COALESCE(?,Address),
+        City          = COALESCE(?,City),
+        State         = COALESCE(?,State),
+        Country       = COALESCE(?,Country),
+        GSTNumber     = COALESCE(?,GSTNumber),
+        PaymentTerms  = COALESCE(?,PaymentTerms),
+        LeadTimeDays  = COALESCE(?,LeadTimeDays),
+        Notes         = COALESCE(?,Notes),
+        IsActive      = COALESCE(?,IsActive)
       WHERE SupplierID=?
     `, [companyName||null, contactName||null, contactEmail||null, contactPhone||null,
         address||null, city||null, state||null, country||null, gstNumber||null,
@@ -453,7 +453,7 @@ router.get('/purchase-orders', authenticate, adminOnly, wrap(async (req, res) =>
   );
 
   const [rows] = await pool.execute(`
-    SELECT po.*, s.CompanyName AS SupplierName,
+    SELECT po.*, s.Name AS SupplierName,
            au.Email AS CreatedByEmail,
            COUNT(poi.POIID) AS ItemCount,
            SUM(poi.OrderedQty) AS TotalUnitsOrdered,
@@ -478,7 +478,7 @@ router.get('/purchase-orders', authenticate, adminOnly, wrap(async (req, res) =>
 router.get('/purchase-orders/:id', authenticate, adminOnly, [param('id').isInt()], validate,
   wrap(async (req, res) => {
     const [[po]] = await pool.execute(`
-      SELECT po.*, s.CompanyName AS SupplierName, s.ContactEmail AS SupplierEmail,
+      SELECT po.*, s.Name AS SupplierName, s.ContactEmail AS SupplierEmail,
              au.Email AS CreatedByEmail
       FROM PurchaseOrders po
       LEFT JOIN Suppliers  s  ON s.SupplierID = po.SupplierID
@@ -688,22 +688,22 @@ router.get('/report/turnover', authenticate, adminOnly, wrap(async (req, res) =>
     SELECT
       p.ProductID, p.Name, p.SKU, p.Brand, c.CategoryName,
       p.StockQuantity AS CurrentStock,
-      IFNULL(SUM(oi.Quantity), 0) AS UnitsSold,
+      COALESCE(SUM(oi.Quantity), 0) AS UnitsSold,
       p.CostPrice,
-      IFNULL(SUM(oi.Quantity), 0) * p.CostPrice AS COGS,
+      COALESCE(SUM(oi.Quantity), 0) * p.CostPrice AS COGS,
       CASE
         WHEN p.StockQuantity = 0 THEN NULL
-        ELSE ROUND(IFNULL(SUM(oi.Quantity), 0) / GREATEST(p.StockQuantity, 1), 2)
+        ELSE ROUND(COALESCE(SUM(oi.Quantity), 0) / GREATEST(p.StockQuantity, 1), 2)
       END AS TurnoverRatio,
       CASE
-        WHEN IFNULL(SUM(oi.Quantity), 0) = 0 THEN NULL
-        ELSE ROUND(p.StockQuantity / (IFNULL(SUM(oi.Quantity), 0) / ?), 0)
+        WHEN COALESCE(SUM(oi.Quantity), 0) = 0 THEN NULL
+        ELSE ROUND(p.StockQuantity / (COALESCE(SUM(oi.Quantity), 0) / ?), 0)
       END AS DaysOfStockRemaining
     FROM Products p
     LEFT JOIN Categories c  ON c.CategoryID = p.CategoryID
     LEFT JOIN OrderItems  oi ON oi.ProductID = p.ProductID
       AND oi.CreatedAt >= DATE_SUB(NOW(), INTERVAL ? DAY)
-    WHERE p.IsActive=1
+    WHERE p.IsActive=true
     GROUP BY p.ProductID
     ORDER BY TurnoverRatio DESC
   `, [parseInt(days), parseInt(days)]);
@@ -725,7 +725,7 @@ router.get('/report/dead-stock', authenticate, adminOnly, wrap(async (req, res) 
       DATEDIFF(NOW(), p.UpdatedAt) AS DaysSinceUpdate
     FROM Products p
     LEFT JOIN Categories c ON c.CategoryID=p.CategoryID
-    WHERE p.IsActive=1 AND p.StockQuantity > 0
+    WHERE p.IsActive=true AND p.StockQuantity > 0
       AND p.ProductID NOT IN (
         SELECT DISTINCT oi.ProductID FROM OrderItems oi
         WHERE oi.CreatedAt >= DATE_SUB(NOW(), INTERVAL ? DAY)
@@ -773,30 +773,30 @@ router.get('/reorder-suggestions', authenticate, adminOnly, wrap(async (req, res
   const [rows] = await pool.execute(`
     SELECT
       p.ProductID, p.Name, p.SKU, p.Brand, c.CategoryName,
-      s.CompanyName AS SupplierName, s.ContactEmail AS SupplierEmail, s.LeadTimeDays,
+      s.Name AS SupplierName, s.ContactEmail AS SupplierEmail, s.LeadTimeDays,
       p.StockQuantity AS CurrentStock,
       p.ReorderLevel,
-      IFNULL(SUM(oi.Quantity), 0) AS SoldLast30Days,
-      ROUND(IFNULL(SUM(oi.Quantity), 0) / 30, 2) AS DailyVelocity,
+      COALESCE(SUM(oi.Quantity), 0) AS SoldLast30Days,
+      ROUND(COALESCE(SUM(oi.Quantity), 0) / 30, 2) AS DailyVelocity,
       CASE
-        WHEN IFNULL(SUM(oi.Quantity), 0) = 0 THEN 999
-        ELSE ROUND(p.StockQuantity / GREATEST(IFNULL(SUM(oi.Quantity), 0)/30, 0.1), 0)
+        WHEN COALESCE(SUM(oi.Quantity), 0) = 0 THEN 999
+        ELSE ROUND(p.StockQuantity / GREATEST(COALESCE(SUM(oi.Quantity), 0)/30, 0.1), 0)
       END AS DaysOfStockLeft,
       GREATEST(
         p.ReorderLevel * 2 - p.StockQuantity,
-        ROUND(IFNULL(SUM(oi.Quantity), 0) / 30 * IFNULL(s.LeadTimeDays, 7) * 1.5, 0)
+        ROUND(COALESCE(SUM(oi.Quantity), 0) / 30 * COALESCE(s.LeadTimeDays, 7) * 1.5, 0)
       ) AS SuggestedOrderQty,
       p.CostPrice,
       GREATEST(
         p.ReorderLevel * 2 - p.StockQuantity,
-        ROUND(IFNULL(SUM(oi.Quantity), 0) / 30 * IFNULL(s.LeadTimeDays, 7) * 1.5, 0)
+        ROUND(COALESCE(SUM(oi.Quantity), 0) / 30 * COALESCE(s.LeadTimeDays, 7) * 1.5, 0)
       ) * p.CostPrice AS EstimatedCost
     FROM Products p
     LEFT JOIN Categories c  ON c.CategoryID = p.CategoryID
     LEFT JOIN Suppliers   s  ON s.SupplierID  = p.SupplierID
     LEFT JOIN OrderItems  oi ON oi.ProductID  = p.ProductID
       AND oi.CreatedAt >= DATE_SUB(NOW(), INTERVAL 30 DAY)
-    WHERE p.IsActive=1 AND p.StockQuantity <= p.ReorderLevel * 1.5
+    WHERE p.IsActive=true AND p.StockQuantity <= p.ReorderLevel * 1.5
     GROUP BY p.ProductID
     ORDER BY DaysOfStockLeft ASC
     LIMIT 50

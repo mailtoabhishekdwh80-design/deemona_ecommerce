@@ -30,7 +30,7 @@ router.get('/', authenticate, adminOnly, wrap(async (req,res) => {
     `SELECT c.CustomerID,c.FirstName,c.LastName,c.Email,c.PhoneNumber,
             c.City,c.State,c.LoyaltyPoints,c.LoyaltyTier,c.AccountStatus,c.RegistrationDate,c.LastLogin,
             COUNT(DISTINCT o.OrderID) AS OrderCount,
-            IFNULL(SUM(o.TotalAmount),0) AS LifetimeValue
+            COALESCE(SUM(o.TotalAmount),0) AS LifetimeValue
      FROM Customers c
      LEFT JOIN Orders o ON o.CustomerID=c.CustomerID AND o.Status NOT IN ('cancelled','refunded')
      WHERE ${where.join(' AND ')}
@@ -48,8 +48,8 @@ router.get('/:id', authenticate, selfOrAdmin('id'), [param('id').isInt()], valid
       pool.execute(`SELECT CustomerID,FirstName,LastName,Email,PhoneNumber,Address,City,State,PostalCode,Country,
                           LoyaltyPoints,LoyaltyTier,PreferredPaymentMethod,RegistrationDate,LastLogin,AccountStatus
                    FROM Customers WHERE CustomerID=?`, [id]),
-      pool.execute(`SELECT COUNT(*) AS TotalOrders, IFNULL(SUM(TotalAmount),0) AS LifetimeValue,
-                          IFNULL(AVG(TotalAmount),0) AS AvgOrderValue,
+      pool.execute(`SELECT COUNT(*) AS TotalOrders, COALESCE(SUM(TotalAmount),0) AS LifetimeValue,
+                          COALESCE(AVG(TotalAmount),0) AS AvgOrderValue,
                           SUM(Status='delivered') AS Delivered,SUM(Status='cancelled') AS Cancelled
                    FROM Orders WHERE CustomerID=?`, [id]),
       pool.execute('SELECT OrderID,OrderDate,TotalAmount,Status FROM Orders WHERE CustomerID=? ORDER BY OrderDate DESC LIMIT 5', [id]),
@@ -82,11 +82,11 @@ router.put('/:id', authenticate, adminOnly, [param('id').isInt()], validate,
     const { firstName, lastName, phone, address, city, state, postalCode, loyaltyPoints } = req.body;
     await pool.execute(
       `UPDATE Customers SET
-         FirstName     = IFNULL(?,FirstName), LastName   = IFNULL(?,LastName),
-         PhoneNumber   = IFNULL(?,PhoneNumber), Address  = IFNULL(?,Address),
-         City          = IFNULL(?,City), State            = IFNULL(?,State),
-         PostalCode    = IFNULL(?,PostalCode),
-         LoyaltyPoints = IFNULL(?,LoyaltyPoints), UpdatedAt = NOW()
+         FirstName     = COALESCE(?,FirstName), LastName   = COALESCE(?,LastName),
+         PhoneNumber   = COALESCE(?,PhoneNumber), Address  = COALESCE(?,Address),
+         City          = COALESCE(?,City), State            = COALESCE(?,State),
+         PostalCode    = COALESCE(?,PostalCode),
+         LoyaltyPoints = COALESCE(?,LoyaltyPoints), UpdatedAt = NOW()
        WHERE CustomerID=?`,
       [firstName||null,lastName||null,phone||null,address||null,city||null,state||null,postalCode||null,loyaltyPoints!=null?parseInt(loyaltyPoints):null,toInt(req.params.id)]
     );

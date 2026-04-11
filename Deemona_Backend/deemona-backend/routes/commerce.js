@@ -14,7 +14,7 @@ router.get('/cart', authenticate, wrap(async (req,res) => {
      FROM CartItems ci
      INNER JOIN Carts   c ON c.CartID=ci.CartID
      INNER JOIN Products p ON p.ProductID=ci.ProductID
-     WHERE c.CustomerID=? AND p.IsActive=1 ORDER BY ci.AddedAt DESC`,
+     WHERE c.CustomerID=? AND p.IsActive=true ORDER BY ci.AddedAt DESC`,
     [req.user.id]
   );
   const subtotal = rows.reduce((s,i) => s + i.Price*i.Quantity, 0);
@@ -26,7 +26,7 @@ router.post('/cart', authenticate,
   [body('productID').isInt(), body('quantity').isInt({min:1})], validate,
   wrap(async (req,res) => {
     const { productID, quantity } = req.body;
-    const [prod] = await pool.execute('SELECT ProductID,StockQuantity,Price FROM Products WHERE ProductID=? AND IsActive=1', [productID]);
+    const [prod] = await pool.execute('SELECT ProductID,StockQuantity,Price FROM Products WHERE ProductID=? AND IsActive=true', [productID]);
     if (!prod.length) return fail(res, 'Product not found or inactive', 404);
     if (prod[0].StockQuantity < quantity) return fail(res, `Only ${prod[0].StockQuantity} in stock`, 400);
 
@@ -148,7 +148,7 @@ router.post('/orders', authenticate,
         const [[p]] = await conn.execute(
           `SELECT p.ProductID,p.Name,p.Price,p.MRP,p.StockQuantity,c.CategoryName
            FROM Products p LEFT JOIN Categories c ON c.CategoryID=p.CategoryID
-           WHERE p.ProductID=? AND p.IsActive=1 FOR UPDATE`,
+           WHERE p.ProductID=? AND p.IsActive=true FOR UPDATE`,
           [item.productID]
         );
         if (!p) throw new Error(`Product ${item.productID} not found or inactive`);
@@ -258,7 +258,7 @@ router.patch('/orders/:id/cancel', authenticate, [param('id').isInt()], validate
       const [[order]] = await conn.execute("SELECT Status,TotalAmount FROM Orders WHERE OrderID=? AND CustomerID=? AND Status IN('pending','confirmed')", [orderId, req.user.id]);
       if (!order) { await conn.rollback(); conn.release(); return fail(res, 'Order cannot be cancelled', 400); }
 
-      await conn.execute("UPDATE Orders SET Status='cancelled',Notes=CONCAT(IFNULL(Notes,''),' | Cancelled: ',?),UpdatedAt=NOW() WHERE OrderID=?", [reason||'Customer request', orderId]);
+      await conn.execute("UPDATE Orders SET Status='cancelled',Notes=CONCAT(COALESCE(Notes,''),' | Cancelled: ',?),UpdatedAt=NOW() WHERE OrderID=?", [reason||'Customer request', orderId]);
       await conn.execute("UPDATE OrderItems SET FulfillmentStatus='cancelled' WHERE OrderID=?", [orderId]);
 
       const [items] = await conn.execute('SELECT ProductID,Quantity FROM OrderItems WHERE OrderID=?', [orderId]);
@@ -302,7 +302,7 @@ router.patch('/admin/orders/:id/status', authenticate, adminOnly, [param('id').i
     if (!order) return fail(res, 'Order not found', 404);
     await pool.execute('UPDATE Orders SET Status=?,UpdatedAt=NOW() WHERE OrderID=?', [status, orderId]);
     await pool.execute("INSERT INTO OrderStatusHistory(OrderID,FromStatus,ToStatus,ChangedBy,Note,ChangedAt) VALUES(?,?,?,?,?,NOW())", [orderId, order.Status, status, String(req.user.id), note||null]);
-    if (trackingNumber) await pool.execute('UPDATE Shipping SET TrackingNumber=?,Carrier=IFNULL(?,Carrier),ShippingStatus=? WHERE OrderID=?', [trackingNumber, carrier||null, status==='shipped'?'shipped':'processing', orderId]);
+    if (trackingNumber) await pool.execute('UPDATE Shipping SET TrackingNumber=?,Carrier=COALESCE(?,Carrier),ShippingStatus=? WHERE OrderID=?', [trackingNumber, carrier||null, status==='shipped'?'shipped':'processing', orderId]);
     ok(res, { message:`Order status updated to '${status}'` });
   })
 );
@@ -336,7 +336,7 @@ router.get('/shipping/track/:orderId', authenticate, [param('orderId').isInt()],
 router.patch('/admin/shipping/:id/attempt', authenticate, adminOnly, [param('id').isInt()], validate,
   wrap(async (req,res) => {
     const { note } = req.body;
-    await pool.execute('UPDATE Shipping SET DeliveryAttempts=IFNULL(DeliveryAttempts,0)+1,DeliveryNotes=CONCAT(IFNULL(DeliveryNotes,"")," | ",?) WHERE ShippingID=?', [note||'Attempted', toInt(req.params.id)]);
+    await pool.execute('UPDATE Shipping SET DeliveryAttempts=COALESCE(DeliveryAttempts,0)+1,DeliveryNotes=CONCAT(COALESCE(DeliveryNotes,"")," | ",?) WHERE ShippingID=?', [note||'Attempted', toInt(req.params.id)]);
     ok(res, { message:'Delivery attempt recorded' });
   })
 );
@@ -370,7 +370,7 @@ router.get('/payments/:id', authenticate, [param('id').isInt()], validate, wrap(
 router.patch('/payments/:id/status', authenticate, adminOnly, [param('id').isInt()], validate,
   wrap(async (req,res) => {
     const { status, transactionReference, gatewayResponse } = req.body;
-    await pool.execute('UPDATE Payments SET PaymentStatus=?,TransactionReference=IFNULL(?,TransactionReference) WHERE PaymentID=?', [status, transactionReference||null, toInt(req.params.id)]);
+    await pool.execute('UPDATE Payments SET PaymentStatus=?,TransactionReference=COALESCE(?,TransactionReference) WHERE PaymentID=?', [status, transactionReference||null, toInt(req.params.id)]);
     ok(res, { message:'Payment status updated' });
   })
 );

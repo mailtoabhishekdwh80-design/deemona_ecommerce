@@ -1,52 +1,33 @@
-// scripts/setupDb.js  — MySQL database setup
-'use strict';
-require('dotenv').config();
-const mysql = require('mysql2/promise');
-const path  = require('path');
-const fs    = require('fs');
+﻿'use strict';
+const fs = require('fs');
+const path = require('path');
+const { Pool } = require('pg');
+
+const pool = new Pool({
+  host:     process.env.DB_HOST || 'deemona-postgres',
+  database: process.env.DB_NAME || 'deemona',
+  user:     process.env.DB_USER || 'postgres',
+  password: process.env.DB_PASS || 'DeemonaLocal123',
+  port:     parseInt(process.env.DB_PORT || '5432'),
+});
 
 async function setup() {
-  // Connect without database first to create it
-  const conn = await mysql.createConnection({
-    host:     process.env.DB_SERVER || 'localhost',
-    port:     parseInt(process.env.DB_PORT || '3306'),
-    user:     process.env.DB_USER   || 'root',
-    password: process.env.DB_PASS   || 'YourPassword123!',
-    multipleStatements: true,
-  });
-
-  console.log('✅  Connected to MySQL server');
-
-  const sql = fs.readFileSync(path.join(__dirname, '..', 'migration.sql'), 'utf8');
-
-  // Split on semicolons but preserve multi-line statements
-  const statements = sql
-    .split(/;\s*\n/)
-    .map(s => s.trim())
-    .filter(s => s.length > 0 && !s.startsWith('--'));
-
-  let ok = 0, skip = 0, err = 0;
-  for (const stmt of statements) {
-    try {
-      await conn.query(stmt + ';');
-      ok++;
-    } catch(e) {
-      if (e.code === 'ER_TABLE_EXISTS_ERROR' || e.code === 'ER_DUP_ENTRY' || e.code === 'ER_DUP_KEYNAME') {
-        skip++;
-      } else if (e.code === 'ER_DB_CREATE_EXISTS') {
-        skip++;
-      } else {
-        console.error(`⚠  Statement skipped (${e.code}): ${stmt.slice(0,80)}...`);
-        err++;
-      }
+  const client = await pool.connect();
+  try {
+    const schemaPath = path.join(__dirname, '../postgres_schema.sql');
+    if (fs.existsSync(schemaPath)) {
+      const schema = fs.readFileSync(schemaPath, 'utf8');
+      await client.query(schema);
+      console.log('PostgreSQL schema created!');
+    } else {
+      console.log('Schema file not found, skipping...');
     }
+  } catch(err) {
+    console.error('Schema error:', err.message);
+  } finally {
+    client.release();
+    await pool.end();
   }
-
-  await conn.end();
-  console.log(`\n✅  Database setup complete`);
-  console.log(`   Created/updated: ${ok} | Already existed: ${skip} | Errors: ${err}`);
-  console.log(`\n📧  Default admin: admin@deemona.com`);
-  console.log(`🔑  Default password: Admin@123456!  ← CHANGE THIS IMMEDIATELY\n`);
 }
 
-setup().catch(e => { console.error('❌  Setup failed:', e.message); process.exit(1); });
+setup();

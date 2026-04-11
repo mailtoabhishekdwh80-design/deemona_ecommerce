@@ -99,7 +99,7 @@ router.post('/token/refresh', wrap(async (req,res) => {
      FROM RefreshTokens rt
      LEFT JOIN Customers c ON rt.UserType='customer' AND c.CustomerID=rt.UserID
      LEFT JOIN AdminUsers a ON rt.UserType='admin'   AND a.AdminID=rt.UserID
-     WHERE rt.TokenHash=? AND rt.IsRevoked=0 AND rt.ExpiresAt > NOW()`,
+     WHERE rt.TokenHash=? AND rt.IsRevoked=false AND rt.ExpiresAt > NOW()`,
     [hashToken(refreshToken)]
   );
   if (!rows.length) return fail(res, 'Invalid or expired refresh token', 401);
@@ -107,7 +107,7 @@ router.post('/token/refresh', wrap(async (req,res) => {
   if (row.UserType==='customer' && row.AccountStatus!=='active')
     return fail(res, 'Account not active', 403);
 
-  await pool.execute('UPDATE RefreshTokens SET IsRevoked=1,RevokedAt=NOW() WHERE TokenHash=?', [hashToken(refreshToken)]);
+  await pool.execute('UPDATE RefreshTokens SET IsRevoked=true,RevokedAt=NOW() WHERE TokenHash=?', [hashToken(refreshToken)]);
 
   let payload;
   if (row.UserType==='customer') payload = { id:row.CustomerID, email:row.Email, role:'customer', jti:crypto.randomUUID() };
@@ -130,13 +130,13 @@ router.post('/logout', wrap(async (req,res) => {
     } catch {}
   }
   if (refreshToken)
-    await pool.execute('UPDATE RefreshTokens SET IsRevoked=1,RevokedAt=NOW() WHERE TokenHash=?', [hashToken(refreshToken)]);
+    await pool.execute('UPDATE RefreshTokens SET IsRevoked=true,RevokedAt=NOW() WHERE TokenHash=?', [hashToken(refreshToken)]);
   ok(res, { message:'Logged out successfully' });
 }));
 
 // POST /api/auth/logout/all
 router.post('/logout/all', authenticate, wrap(async (req,res) => {
-  await pool.execute('UPDATE RefreshTokens SET IsRevoked=1,RevokedAt=NOW() WHERE UserID=? AND UserType=? AND IsRevoked=0', [req.user.id, 'customer']);
+  await pool.execute('UPDATE RefreshTokens SET IsRevoked=true,RevokedAt=NOW() WHERE UserID=? AND UserType=? AND IsRevoked=false', [req.user.id, 'customer']);
   ok(res, { message:'All sessions terminated' });
 }));
 
@@ -314,7 +314,7 @@ router.patch('/admin/users/:id/role', authenticate, adminOnly,
 // DELETE /api/auth/admin/users/:id
 router.delete('/admin/users/:id', authenticate, adminOnly, [param('id').isInt()], validate,
   wrap(async (req,res) => {
-    await pool.execute('UPDATE AdminUsers SET IsActive=0 WHERE AdminID=?', [parseInt(req.params.id)]);
+    await pool.execute('UPDATE AdminUsers SET IsActive=false WHERE AdminID=?', [parseInt(req.params.id)]);
     ok(res, { message:'Admin user deactivated' });
   })
 );
