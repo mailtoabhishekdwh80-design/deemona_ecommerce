@@ -147,9 +147,10 @@ export default function Home() {
 
       {/* ── Hero Banner ── */}
       <div style={{ position: 'relative', overflow: 'hidden', marginBottom: 12 }}>
-        <div style={{ background: b.bg, minHeight: 380, display: 'flex', alignItems: 'center', justifyContent: 'center', transition: 'background .6s ease', position: 'relative' }}>
+        <div style={{ backgroundImage: `url(${b.img})`, backgroundSize: 'cover', backgroundPosition: 'center', minHeight: 400, display: 'flex', alignItems: 'center', position: 'relative' }}>
+          <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to right, rgba(0,0,0,.75) 0%, rgba(0,0,0,.3) 70%, transparent 100%)' }}/>
           <div style={{ maxWidth: 1200, width: '100%', margin: '0 auto', padding: '40px 24px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 40, alignItems: 'center' }}>
-            <div>
+          <div style={{ maxWidth: 1200, width: '100%', margin: '0 auto', padding: '60px 40px', position: 'relative', zIndex: 1 }}>
               <div style={{ fontSize: 12, fontWeight: 700, color: b.accent, letterSpacing: '.2em', textTransform: 'uppercase', marginBottom: 12, fontFamily: 'monospace' }}>{b.tag}</div>
               <h1 style={{ fontSize: 'clamp(28px,4vw,52px)', fontWeight: 800, color: '#fff', lineHeight: 1.1, marginBottom: 16 }}>{b.title}</h1>
               <p style={{ fontSize: 18, color: 'rgba(255,255,255,.8)', marginBottom: 28, lineHeight: 1.5 }}>{b.sub}</p>
