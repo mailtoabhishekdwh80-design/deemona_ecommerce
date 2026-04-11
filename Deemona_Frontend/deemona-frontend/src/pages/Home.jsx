@@ -191,7 +191,7 @@ export default function Home() {
         {/* ── Shop by Category ── */}
         <Section title="Shop by Category">
           <div style={{ position: 'relative', padding: '0 20px' }}>
-            <button onClick={() => document.getElementById('catscroll').scrollBy({left:-320,behavior:'smooth'})} style={{ position:'absolute', left:0, top:'45%', transform:'translateY(-50%)', zIndex:10, width:36, height:36, borderRadius:'50%', background:'#fff', border:'1px solid #ddd', cursor:'pointer', fontSize:20, boxShadow:'0 2px 8px rgba(0,0,0,.2)', display:'flex', alignItems:'center', justifyContent:'center', lineHeight:1 }}>&#8249;</button>
+            <button onClick={() => document.getElementById('catscroll').scrollBy({left:-320,behavior:'smooth'})} style={{ position:'absolute', left:0, top:'45%', transform:'translateY(-50%)', zIndex:10, width:36, height:36, borderRadius:'50%', background:'#fff', border:'1px solid #ddd', cursor:'pointer', fontSize:20, boxShadow:'0 2px 8px rgba(0,0,0,.2)', display:'flex', alignItems:'center', justifyContent:'center', lineHeight:1 }}>‹</button>
             <div id='catscroll' style={{ display: 'flex', gap: 16, overflowX: 'auto', paddingBottom: 4, scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
               {DEAL_CATS.map(c => (
               <Link key={c.cat} to={`/shop/${encodeURIComponent(c.cat)}`} style={{ textDecoration: 'none', flexShrink: 0, width: 160, display: 'block' }}>
@@ -205,7 +205,7 @@ export default function Home() {
               </Link>
               ))}
             </div>
-            <button onClick={() => document.getElementById('catscroll').scrollBy({left:320,behavior:'smooth'})} style={{ position:'absolute', right:0, top:'45%', transform:'translateY(-50%)', zIndex:10, width:36, height:36, borderRadius:'50%', background:'#fff', border:'1px solid #ddd', cursor:'pointer', fontSize:20, boxShadow:'0 2px 8px rgba(0,0,0,.2)', display:'flex', alignItems:'center', justifyContent:'center', lineHeight:1 }}>&#8250;</button>
+            <button onClick={() => document.getElementById('catscroll').scrollBy({left:320,behavior:'smooth'})} style={{ position:'absolute', right:0, top:'45%', transform:'translateY(-50%)', zIndex:10, width:36, height:36, borderRadius:'50%', background:'#fff', border:'1px solid #ddd', cursor:'pointer', fontSize:20, boxShadow:'0 2px 8px rgba(0,0,0,.2)', display:'flex', alignItems:'center', justifyContent:'center', lineHeight:1 }}>›</button>
           </div>
 
         {/* ── Deal Banners Row ── */}
