@@ -293,7 +293,7 @@ export default function Navbar() {
               </div>
             )}
           </div>
-          <button type="submit" style={{ padding: "0 16px", background: "#FF9900", border: "none", borderRadius: "0 4px 4px 0", cursor: "pointer", fontSize: 20, color: "#0F1111" }}>🔍</button>
+          <button type="submit" style={{ padding: "0 16px", background: "linear-gradient(135deg,#00b4d8,#7209b7)", border: "none", borderRadius: "0 4px 4px 0", cursor: "pointer", fontSize: 20, color: "#0F1111" }}>🔍</button>
         </form>
 
         {/* Right side */}
