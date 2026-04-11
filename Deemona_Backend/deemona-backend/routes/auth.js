@@ -52,7 +52,7 @@ router.post('/login',
   wrap(async (req,res) => {
     const { email, password, totpCode } = req.body;
     const [rows] = await pool.execute(
-      'SELECT CustomerID,FirstName,LastName,Email,PasswordHash,AccountStatus,FailedAttempts,LockedUntil,TwoFAEnabled,TwoFASecret,LoyaltyPoints,LoyaltyTier FROM Customers WHERE Email=?',
+      'SELECT CustomerID,FirstName,LastName,Email,PasswordHash,AccountStatus,FailedAttempts,LockedUntil,TwoFactorEnabled,TwoFASecret,LoyaltyPoints,LoyaltyTier FROM Customers WHERE Email=?',
       [email]
     );
     if (!rows.length) return fail(res, 'Invalid credentials', 401);
@@ -74,7 +74,7 @@ router.post('/login',
       return fail(res, 'Invalid credentials', 401);
     }
 
-    if (c.TwoFAEnabled) {
+    if (c.TwoFactorEnabled) {
       if (!totpCode) return ok(res, { requires2FA:true });
       const ok2fa = speakeasy.totp.verify({ secret:c.TwoFASecret, encoding:'base32', token:totpCode, window:1 });
       if (!ok2fa) return fail(res, 'Invalid 2FA code', 401);
@@ -144,7 +144,7 @@ router.post('/logout/all', authenticate, wrap(async (req,res) => {
 router.get('/me', authenticate, wrap(async (req,res) => {
   const [rows] = await pool.execute(
     `SELECT CustomerID,FirstName,LastName,Email,PhoneNumber,Address,City,State,PostalCode,Country,
-            LoyaltyPoints,LoyaltyTier,PreferredPaymentMethod,RegistrationDate,LastLogin,AccountStatus,TwoFAEnabled
+            LoyaltyPoints,LoyaltyTier,PreferredPaymentMethod,RegistrationDate,LastLogin,AccountStatus,TwoFactorEnabled
      FROM Customers WHERE CustomerID=?`, [req.user.id]
   );
   if (!rows.length) return fail(res, 'User not found', 404);
@@ -194,8 +194,8 @@ router.post('/reset-password/:token', [param('token').notEmpty(), body('password
 
 // POST /api/auth/2fa/setup
 router.post('/2fa/setup', authenticate, wrap(async (req,res) => {
-  const [rows] = await pool.execute('SELECT TwoFAEnabled,Email FROM Customers WHERE CustomerID=?', [req.user.id]);
-  if (rows[0]?.TwoFAEnabled) return fail(res, '2FA already enabled', 400);
+  const [rows] = await pool.execute('SELECT TwoFactorEnabled,Email FROM Customers WHERE CustomerID=?', [req.user.id]);
+  if (rows[0]?.TwoFactorEnabled) return fail(res, '2FA already enabled', 400);
   const secret = speakeasy.generateSecret({ length:20, name:`Deemona (${rows[0].Email})` });
   await pool.execute('UPDATE Customers SET TwoFASecret=? WHERE CustomerID=?', [secret.base32, req.user.id]);
   const qr = await qrcode.toDataURL(secret.otpauth_url);
@@ -209,7 +209,7 @@ router.post('/2fa/verify', authenticate, [body('token').notEmpty()], validate,
     if (!rows[0]?.TwoFASecret) return fail(res, 'Setup 2FA first', 400);
     const verified = speakeasy.totp.verify({ secret:rows[0].TwoFASecret, encoding:'base32', token:req.body.token, window:1 });
     if (!verified) return fail(res, 'Invalid 2FA token', 400);
-    await pool.execute('UPDATE Customers SET TwoFAEnabled=1 WHERE CustomerID=?', [req.user.id]);
+    await pool.execute('UPDATE Customers SET TwoFactorEnabled=1 WHERE CustomerID=?', [req.user.id]);
     ok(res, { message:'2FA enabled successfully' });
   })
 );
@@ -219,7 +219,7 @@ router.delete('/2fa', authenticate, [body('password').notEmpty()], validate,
   wrap(async (req,res) => {
     const [rows] = await pool.execute('SELECT PasswordHash,TwoFASecret FROM Customers WHERE CustomerID=?', [req.user.id]);
     if (!await bcrypt.compare(req.body.password, rows[0].PasswordHash)) return fail(res, 'Invalid password', 401);
-    await pool.execute('UPDATE Customers SET TwoFAEnabled=0,TwoFASecret=NULL WHERE CustomerID=?', [req.user.id]);
+    await pool.execute('UPDATE Customers SET TwoFactorEnabled=0,TwoFASecret=NULL WHERE CustomerID=?', [req.user.id]);
     ok(res, { message:'2FA disabled' });
   })
 );
@@ -232,7 +232,7 @@ router.post('/admin/login',
   wrap(async (req,res) => {
     const { email, password, totpCode } = req.body;
     const [rows] = await pool.execute(
-      'SELECT AdminID,FirstName,LastName,Email,PasswordHash,Role,IsActive,FailedAttempts,LockedUntil,TwoFAEnabled,TwoFASecret FROM AdminUsers WHERE Email=?',
+      'SELECT AdminID,FirstName,LastName,Email,PasswordHash,Role,IsActive,FailedAttempts,LockedUntil,TwoFactorEnabled,TwoFASecret FROM AdminUsers WHERE Email=?',
       [email]
     );
     if (!rows.length) return fail(res, 'Invalid credentials', 401);
@@ -253,7 +253,7 @@ router.post('/admin/login',
       return fail(res, 'Invalid credentials', 401);
     }
 
-    if (a.TwoFAEnabled) {
+    if (a.TwoFactorEnabled) {
       if (!totpCode) return ok(res, { requires2FA:true });
       if (!speakeasy.totp.verify({ secret:a.TwoFASecret, encoding:'base32', token:totpCode, window:1 }))
         return fail(res, 'Invalid 2FA code', 401);

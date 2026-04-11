@@ -84,7 +84,9 @@ const KEY_MAP = {
   pendingorders:'PendingOrders', lowstockproducts:'LowStockProducts',
   helpfulvotes:'HelpfulVotes', reviewdate:'ReviewDate',
   verifiedpurchase:'VerifiedPurchase', reviewername:'ReviewerName',
-  twofahenabled:'TwoFAEnabled', preferredpaymentmethod:'PreferredPaymentMethod',
+  twofahenabled:'TwoFactorEnabled',
+  twofactorenabled:'TwoFactorEnabled',
+  twofaenabled:'TwoFactorEnabled', preferredpaymentmethod:'PreferredPaymentMethod',
   shippedat:'ShippedAt', deliveredat:'DeliveredAt',
   invoiced:'Invoiced', companyname:'CompanyName',
 };
