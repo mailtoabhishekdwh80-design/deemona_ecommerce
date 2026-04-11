@@ -194,7 +194,7 @@ export default function Home() {
             <button onClick={() => document.getElementById('catscroll').scrollBy({left:-320,behavior:'smooth'})} style={{ position:'absolute', left:-14, top:'40%', transform:'translateY(-50%)', zIndex:10, width:32, height:32, borderRadius:'50%', background:'#fff', border:'1px solid #ddd', cursor:'pointer', fontSize:18, boxShadow:'0 2px 8px rgba(0,0,0,.2)', display:'flex', alignItems:'center', justifyContent:'center' }}>‹</button>
             <div id='catscroll' style={{ display: 'flex', gap: 16, overflowX: 'auto', paddingBottom: 4, scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
                 <div style={{ borderRadius: 12, overflow: 'hidden', marginBottom: 8, width: 160, height: 160, transition: 'transform .2s' }}
-                  onMouseEnter={e => e.currentTarget.style.transform='scale(1.04)'}
+              <Link key={c.cat} to={`/shop/${encodeURIComponent(c.cat)}`} style={{ textDecoration: 'none', flexShrink: 0, width: 160, display: 'block' }}>
                   onMouseLeave={e => e.currentTarget.style.transform='none'}>
                   <img src={c.img} alt={c.label} style={{ width: '100%', height: '100%', objectFit: 'cover' }} onError={e => e.target.style.display='none'}/>
                 </div>
