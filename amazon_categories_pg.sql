@@ -3,10 +3,10 @@
 -- Run this AFTER your existing seed_mysql.sql
 -- ═══════════════════════════════════════════════════════════════════
 
-USE deemona;
+
 
 -- ── New Categories ──────────────────────────────────────────────────
-INSERT IGNORE INTO Categories (CategoryName, Description) VALUES
+INSERT INTO Categories (CategoryName, Description) VALUES
 ('Electronics',        'Mobiles, Laptops, Cameras, Audio & more'),
 ('Clothing',           'Men, Women & Kids Fashion'),
 ('Books',              'Books, eBooks & Audiobooks'),
@@ -36,40 +36,40 @@ INSERT IGNORE INTO Categories (CategoryName, Description) VALUES
 ('Jewellery',          'Gold, Silver, Diamond & Fashion Jewellery'),
 ('Footwear',           'Shoes, Sandals, Boots & Sports Footwear'),
 ('Personal Care',      'Grooming, Hygiene & Wellness'),
-('Stationery',         'Pens, Notebooks, Art Supplies & Craft');
+('Stationery',         'Pens, Notebooks, Art Supplies & Craft') ON CONFLICT DO NOTHING;
 
 
 -- ── Helper to get category IDs ──────────────────────────────────────
-SET @mob  = (SELECT CategoryID FROM Categories WHERE CategoryName='Mobiles' LIMIT 1);
-SET @comp = (SELECT CategoryID FROM Categories WHERE CategoryName='Computers' LIMIT 1);
-SET @cam  = (SELECT CategoryID FROM Categories WHERE CategoryName='Cameras' LIMIT 1);
-SET @aud  = (SELECT CategoryID FROM Categories WHERE CategoryName='Audio' LIMIT 1);
-SET @tv   = (SELECT CategoryID FROM Categories WHERE CategoryName='TVs' LIMIT 1);
-SET @kit  = (SELECT CategoryID FROM Categories WHERE CategoryName='Kitchen' LIMIT 1);
-SET @fur  = (SELECT CategoryID FROM Categories WHERE CategoryName='Furniture' LIMIT 1);
-SET @bab  = (SELECT CategoryID FROM Categories WHERE CategoryName='Baby Products' LIMIT 1);
-SET @toy  = (SELECT CategoryID FROM Categories WHERE CategoryName='Toys & Games' LIMIT 1);
-SET @aut  = (SELECT CategoryID FROM Categories WHERE CategoryName='Automotive' LIMIT 1);
-SET @off  = (SELECT CategoryID FROM Categories WHERE CategoryName='Office Supplies' LIMIT 1);
-SET @bty  = (SELECT CategoryID FROM Categories WHERE CategoryName='Beauty' LIMIT 1);
-SET @gro  = (SELECT CategoryID FROM Categories WHERE CategoryName='Groceries' LIMIT 1);
-SET @pet  = (SELECT CategoryID FROM Categories WHERE CategoryName='Pet Supplies' LIMIT 1);
-SET @mus  = (SELECT CategoryID FROM Categories WHERE CategoryName='Musical Instruments' LIMIT 1);
-SET @gar  = (SELECT CategoryID FROM Categories WHERE CategoryName='Garden' LIMIT 1);
-SET @wat  = (SELECT CategoryID FROM Categories WHERE CategoryName='Watches' LIMIT 1);
-SET @bag  = (SELECT CategoryID FROM Categories WHERE CategoryName='Bags & Luggage' LIMIT 1);
-SET @jew  = (SELECT CategoryID FROM Categories WHERE CategoryName='Jewellery' LIMIT 1);
-SET @fot  = (SELECT CategoryID FROM Categories WHERE CategoryName='Footwear' LIMIT 1);
-SET @prc  = (SELECT CategoryID FROM Categories WHERE CategoryName='Personal Care' LIMIT 1);
-SET @sta  = (SELECT CategoryID FROM Categories WHERE CategoryName='Stationery' LIMIT 1);
-SET @clo  = (SELECT CategoryID FROM Categories WHERE CategoryName='Clothing' LIMIT 1);
-SET @spt  = (SELECT CategoryID FROM Categories WHERE CategoryName='Sports' LIMIT 1);
-SET @elc  = (SELECT CategoryID FROM Categories WHERE CategoryName='Electronics' LIMIT 1);
-SET @gym  = (SELECT CategoryID FROM Categories WHERE CategoryName='Gym Accessories' LIMIT 1);
-SET @med  = (SELECT CategoryID FROM Categories WHERE CategoryName='Medicines' LIMIT 1);
-SET @boo  = (SELECT CategoryID FROM Categories WHERE CategoryName='Books' LIMIT 1);
-SET @hom  = (SELECT CategoryID FROM Categories WHERE CategoryName='Home Decor' LIMIT 1);
-SET @app  = (SELECT CategoryID FROM Categories WHERE CategoryName='Home Appliances' LIMIT 1);
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 -- ═══════════════════════════════════════════════════════════════════
 -- MOBILES (20 products)
@@ -295,7 +295,7 @@ INSERT INTO Products (Name,Description,SKU,Brand,CategoryID,Price,MRP,CostPrice,
 ('Scotch Magic Tape 12 Rolls','19mm x 33m, invisible, removable','OFF-005','Scotch',@off,349,399,169,400,80,0,1,1,'scotch,tape,office,transparent','["https://images.pexels.com/photos/3683074/pexels-photo-3683074.jpeg?w=500"]'),
 ('Faber Castell Staedtler Pencil 12pk','HB grade, hexagonal, break resistant','OFF-006','Faber Castell',@off,149,199,69,600,120,0,1,1,'faber castell,pencil,hb,drawing','["https://images.pexels.com/photos/3683074/pexels-photo-3683074.jpeg?w=500"]'),
 ('Kensington Pro Fit Mouse','Wired, USB, 1000 DPI, ergonomic','OFF-007','Kensington',@off,799,999,399,200,40,0,1,1,'kensington,mouse,wired,office','["https://images.pexels.com/photos/3683074/pexels-photo-3683074.jpeg?w=500"]'),
-('AmazonBasics Stapler 25 Sheet','Standard, with 1000 staples included','OFF-008','AmazonBasics',@off,299,349,139,300,60,0,1,1,'amazon,stapler,office,basic','["https://images.pexels.com/photos/3683074/pexels-photo-3683074.jpeg?w=500"]');
+('AmazonBasics Stapler 25 Sheet','Standard, with 1000 staples included','OFF-008','AmazonBasics',@off,299,349,139,300,60,0,1,1,'amazon,stapler,office,basic','["https://images.pexels.com/photos/3683074/pexels-photo-3683074.jpeg?w=500"]') ON CONFLICT DO NOTHING;
 
 SELECT CONCAT('Total products: ', COUNT(*)) AS result FROM Products WHERE IsActive=1;
 SELECT CONCAT('Total categories: ', COUNT(*)) AS result FROM Categories;
