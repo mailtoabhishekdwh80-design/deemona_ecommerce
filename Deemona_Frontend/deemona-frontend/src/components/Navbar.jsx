@@ -66,7 +66,7 @@ function LangCountrySelector() {
       >
         <img src={flagUrl(country.code)} alt={country.label} style={{ width: 32, height: 22, objectFit: "cover", borderRadius: 3, border: "1px solid rgba(255,255,255,.4)", display: "block" }} />
         <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", lineHeight: 1.2 }}>
-          <span style={{ fontSize: 10, color: "rgba(255,255,255,.7)" }}>Language</span>
+          <span style={{ fontSize: 10, color: "rgba(255,255,255,.7)" }}>{country.label}</span>
           <span style={{ fontSize: 13, fontWeight: 700, color: "#fff" }}>{lang} ▾</span>
         </div>
       </button>
@@ -256,7 +256,7 @@ export default function Navbar() {
       <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 16px", maxWidth: 1400, margin: "0 auto" }}>
         {/* Logo */}
         <Link to="/" style={{ textDecoration: "none", marginRight: 8, flexShrink: 0 }}>
-          <div style={{ fontSize: 28, fontWeight: 900, color: "#fff", fontFamily: "Georgia,serif", letterSpacing: -1 }}>
+          <div style={{ fontSize: 28, fontWeight: 900, color: "#FF9900", fontFamily: "Georgia,serif", letterSpacing: -1 }}>
             Deemona
           </div>
         </Link>
@@ -323,7 +323,7 @@ export default function Navbar() {
       </div>
 
       {/* Category Bar */}
-      <div style={{ background: "#232F3E", overflowX: "auto", scrollbarWidth: "none" }}>
+      <div style={{ background: "#232F3E", overflowX: "auto", scrollbarWidth: "none", msOverflowStyle: "none" }}>
         <div style={{ display: "flex", gap: 0, padding: "0 12px", maxWidth: 1400, margin: "0 auto" }}>
           <button onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
             style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 12px", color: "#fff", background: "none", border: "none", cursor: "pointer", fontWeight: 700, fontSize: 13, whiteSpace: "nowrap" }}>
