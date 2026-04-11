@@ -190,10 +190,10 @@ export default function Home() {
 
         {/* ── Shop by Category ── */}
         <Section title="Shop by Category">
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(8,1fr)', gap: 8 }}>
+          <div style={{ display: 'flex', gap: 16, overflowX: 'auto', paddingBottom: 12, scrollbarWidth: 'thin', scrollbarColor: '#FF9900 #f0f0f0' }}>
             {DEAL_CATS.map(c => (
-              <Link key={c.cat} to={`/shop/${encodeURIComponent(c.cat)}`} style={{ textDecoration: 'none', textAlign: 'center' }}>
-                <div style={{ borderRadius: 8, overflow: 'hidden', marginBottom: 6, aspectRatio: '1', background: '#f7f8f8', border: '1px solid #eee', transition: 'transform .2s' }}
+              <Link key={c.cat} to={`/shop/${encodeURIComponent(c.cat)}`} style={{ textDecoration: 'none', flexShrink: 0, width: 160, display: 'block' }}>
+                <div style={{ borderRadius: 12, overflow: 'hidden', marginBottom: 8, width: 160, height: 160, transition: 'transform .2s' }}
                   onMouseEnter={e => e.currentTarget.style.transform='scale(1.04)'}
                   onMouseLeave={e => e.currentTarget.style.transform='none'}>
                   <img src={c.img} alt={c.label} style={{ width: '100%', height: '100%', objectFit: 'cover' }} onError={e => e.target.style.display='none'}/>
