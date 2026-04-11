@@ -72,7 +72,7 @@ const MiniCard = ({ p }) => {
 
 // ── Section ───────────────────────────────────────────────────────────────────
 const Section = ({ title, viewAll, children }) => (
-  <div style={{ background: '#fff', borderRadius: 4, padding: '20px 20px 16px', marginBottom: 12, border: '1px solid #ddd' }}>
+  <div style={{ background: '#fff', borderRadius: 4, padding: '20px 20px 16px', marginBottom: 12, border: '1px solid #ddd', overflow: 'visible', position: 'relative' }}>
     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, borderBottom: '1px solid #eee', paddingBottom: 12 }}>
       <h2 style={{ fontSize: 21, fontWeight: 700, color: '#0F1111', margin: 0 }}>{title}</h2>
       {viewAll && <Link to={viewAll} style={{ fontSize: 13, color: '#007185', textDecoration: 'none', fontWeight: 500 }}
@@ -190,7 +190,7 @@ export default function Home() {
 
         {/* ── Shop by Category ── */}
         <Section title="Shop by Category">
-          <div style={{ position: 'relative', padding: '0 20px' }}>
+          <div style={{ position: 'relative', margin: '0 20px' }}>
             <button onClick={() => document.getElementById('catscroll').scrollBy({left:-320,behavior:'smooth'})} style={{ position:'absolute', left:0, top:'45%', transform:'translateY(-50%)', zIndex:10, width:36, height:36, borderRadius:'50%', background:'#fff', border:'1px solid #ddd', cursor:'pointer', fontSize:20, boxShadow:'0 2px 8px rgba(0,0,0,.2)', display:'flex', alignItems:'center', justifyContent:'center', lineHeight:1 }}>‹</button>
             <div id='catscroll' style={{ display: 'flex', gap: 16, overflowX: 'auto', paddingBottom: 4, scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
               {DEAL_CATS.map(c => (
