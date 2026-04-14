@@ -208,6 +208,7 @@ export default function Home() {
             <button onClick={() => document.getElementById('catscroll').scrollBy({left:320,behavior:'smooth'})} style={{ position:'absolute', right:0, top:'45%', transform:'translateY(-50%)', zIndex:10, width:36, height:36, borderRadius:'50%', background:'#fff', border:'1px solid #ddd', cursor:'pointer', fontSize:20, boxShadow:'0 2px 8px rgba(0,0,0,.2)', display:'flex', alignItems:'center', justifyContent:'center', lineHeight:1 }}>›</button>
           </div>
 
+        </Section>
         {/* ── Deal Banners Row ── */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 12, marginBottom: 12 }}>
           {[
