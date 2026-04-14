@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
 import { Orders, Payments, Addresses } from '../api/index.js';
 
+// Payment methods with brand badges v2
 const PAYMENT_METHODS = [
   { value: 'upi', label: 'UPI', desc: 'PhonePe, GPay, Paytm & more',
     badges: [
