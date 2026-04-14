@@ -3,7 +3,7 @@
 const { Resend } = require('resend');
 
 const resend = new Resend(process.env.RESEND_API_KEY);
-const FROM = process.env.EMAIL_FROM || 'Deemona <onboarding@resend.dev>';
+const FROM = 'Deemona <onboarding@resend.dev>';
 const APP_URL = process.env.APP_URL || 'https://deemona-frontend-uee7.onrender.com';
 
 const base = (title, bodyHTML) => `
