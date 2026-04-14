@@ -173,7 +173,8 @@ router.post('/forgot-password', [body('email').isEmail().normalizeEmail()], vali
     const token   = crypto.randomBytes(32).toString('hex');
     const expires = new Date(Date.now() + 60*60*1000);
     await pool.execute('UPDATE Customers SET PasswordResetToken=?,PasswordResetExpiry=? WHERE CustomerID=?', [token, expires, rows[0].CustomerID]);
-    EmailService.sendPasswordReset(rows[0], token).catch(console.error);
+    const resetLink = `${process.env.APP_URL || 'https://deemona-frontend-uee7.onrender.com'}/auth/reset-password/${token}`;
+    EmailService.sendPasswordReset(rows[0], resetLink).catch(console.error);
     ok(res, { message:'If that email exists, a reset link has been sent' });
   })
 );
