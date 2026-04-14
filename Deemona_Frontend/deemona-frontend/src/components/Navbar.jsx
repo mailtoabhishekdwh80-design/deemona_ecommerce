@@ -219,6 +219,7 @@ const navLink = {
 };
 
 export default function Navbar() {
+  console.log('Navbar v3 - mobile menu fix loaded');
   const { isAuthed, isAdmin, user, logout } = useAuth();
   const { count } = useCart();
   const navigate = useNavigate();
