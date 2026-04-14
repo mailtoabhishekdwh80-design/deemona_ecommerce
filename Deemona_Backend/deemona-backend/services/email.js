@@ -34,13 +34,17 @@ const base = (title, bodyHTML) => `
 const send = async ({ to, subject, html }) => {
   console.log('[EMAIL] Sending to:', to, 'Subject:', subject);
   try {
-    const data = await resend.emails.send({
+    const { data, error } = await resend.emails.send({
       from: FROM,
       to: [to],
       subject,
       html,
     });
-    console.log('[EMAIL] Sent successfully! ID:', data.id);
+    if (error) {
+      console.error('[EMAIL ERROR] Resend error:', JSON.stringify(error));
+      throw new Error(error.message || 'Resend failed');
+    }
+    console.log('[EMAIL] Sent successfully! ID:', data?.id);
     return data;
   } catch (err) {
     console.error('[EMAIL ERROR]', err.message);
