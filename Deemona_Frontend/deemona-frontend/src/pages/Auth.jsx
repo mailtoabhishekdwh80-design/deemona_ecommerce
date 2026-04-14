@@ -63,7 +63,7 @@ export default function Auth({ mode }) {
 
   const inputStyle = { width: '100%', padding: '10px 12px', border: '1px solid #ddd', borderRadius: 6, fontSize: 14, boxSizing: 'border-box', outline: 'none' };
   const btnStyle = { width: '100%', padding: '11px', background: '#FF9900', border: 'none', borderRadius: 6, fontSize: 15, fontWeight: 700, cursor: 'pointer', color: '#111' };
-  const linkStyle = { color: '#FF9900', cursor: 'pointer', fontSize: 13, textDecoration: 'underline', background: 'none', border: 'none', padding: 0 };
+  const linkStyle = { color: '#007185', cursor: 'pointer', fontSize: 13, textDecoration: 'underline', background: 'none', border: 'none', padding: 0 };
 
   return (
     <div style={{ minHeight: '80vh', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '40px 16px', background: '#f5f5f5' }}>
@@ -91,7 +91,7 @@ export default function Auth({ mode }) {
                 </div>
                 <button type="submit" disabled={loading} style={{ ...btnStyle, opacity: loading ? 0.7 : 1 }}>{loading ? 'Resetting…' : 'Reset Password'}</button>
                 <div style={{ textAlign: 'center', marginTop: 16, fontSize: 13, color: '#565959' }}>
-                  Remember your password? <button style={linkStyle} onClick={() => navigate('/auth')}>Sign In</button>
+                  Remember your password? <button style={{ background: 'linear-gradient(to bottom,#f7dfa5,#f0c14b)', border: '1px solid #a88734', borderRadius: 4, padding: '4px 12px', cursor: 'pointer', fontSize: 13, fontWeight: 700, color: '#111' }} onClick={() => navigate('/auth')}>Sign In</button>
                 </div>
               </form>
             </>
@@ -126,7 +126,7 @@ export default function Auth({ mode }) {
                     </div>
                     <button type="submit" disabled={loading} style={{ ...btnStyle, opacity: loading ? 0.7 : 1 }}>{loading ? 'Sending…' : 'Send Reset Link'}</button>
                     <div style={{ textAlign: 'center', marginTop: 16, fontSize: 13, color: '#565959' }}>
-                      Remember your password? <button style={linkStyle} onClick={() => setTab('login')}>Sign In</button>
+                      Remember your password? <button style={{ background: 'linear-gradient(to bottom,#f7dfa5,#f0c14b)', border: '1px solid #a88734', borderRadius: 4, padding: '4px 12px', cursor: 'pointer', fontSize: 13, fontWeight: 700, color: '#111' }} onClick={() => setTab('login')}>Sign In</button>
                     </div>
                   </form>
                 </>
