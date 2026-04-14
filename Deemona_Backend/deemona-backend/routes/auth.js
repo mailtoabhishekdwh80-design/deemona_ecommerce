@@ -36,7 +36,6 @@ router.post('/register',
     );
     // rows[0] has the inserted customer from RETURNING
     const customer = rows[0];
-    const customer = rows[0];
     const payload  = userPayload(customer);
     const access   = signAccess(payload);
     const refresh  = generateRefreshToken();
