@@ -271,7 +271,7 @@ export default function Navbar() {
 
         {/* Search Bar */}
         <form onSubmit={handleSearch} style={{ flex: 1, display: "flex", position: "relative", minWidth: 0 }}>
-          <select value={catFilter} onChange={e => setCatFilter(e.target.value)}
+          <select value={catFilter} onChange={e => { setCatFilter(e.target.value); if(e.target.value !== 'All') navigate(`/shop/${encodeURIComponent(e.target.value)}`); else navigate('/shop'); }}
             style={{ padding: "0 8px", background: "#f3f3f3", border: "none", borderRadius: "4px 0 0 4px", fontSize: 12, cursor: "pointer", flexShrink: 0, maxWidth: 100 }}>
             <option value="All">All</option>
             {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
