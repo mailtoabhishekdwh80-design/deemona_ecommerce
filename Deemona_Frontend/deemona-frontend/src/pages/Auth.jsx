@@ -42,7 +42,7 @@ export default function Auth({ mode }) {
   const handleForgot = async e => {
     e.preventDefault(); setLoading(true);
     try {
-      await AuthAPI.forgotPassword(form.email);
+      await AuthAPI.forgotPassword({ email: form.email });
       setForgotSent(true);
       toast('Reset link sent! Check your email.', 'success');
     } catch (err) { toast(err?.error || 'Failed to send reset link', 'error'); }
@@ -54,7 +54,7 @@ export default function Auth({ mode }) {
     if (form.password !== form.confirmPassword) { toast('Passwords do not match', 'error'); return; }
     setLoading(true);
     try {
-      await AuthAPI.resetPassword(token, form.password);
+      await AuthAPI.resetPassword(token, { password: form.password });
       toast('Password reset successfully! Please sign in.', 'success');
       navigate('/auth');
     } catch (err) { toast(err?.error || 'Reset failed. Link may have expired.', 'error'); }
