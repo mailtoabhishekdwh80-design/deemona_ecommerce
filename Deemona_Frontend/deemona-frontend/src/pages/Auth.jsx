@@ -63,7 +63,7 @@ export default function Auth({ mode }) {
 
   const inputStyle = { width: '100%', padding: '10px 12px', border: '1px solid #ddd', borderRadius: 6, fontSize: 14, boxSizing: 'border-box', outline: 'none' };
   const btnStyle = { width: '100%', padding: '11px', background: '#FF9900', border: 'none', borderRadius: 6, fontSize: 15, fontWeight: 700, cursor: 'pointer', color: '#111' };
-  const linkStyle = { color: '#007185', cursor: 'pointer', fontSize: 13, textDecoration: 'underline', background: 'none', border: 'none', padding: 0 };
+  const linkStyle = { color: '#FF9900', cursor: 'pointer', fontSize: 13, textDecoration: 'underline', background: 'none', border: 'none', padding: 0 };
 
   return (
     <div style={{ minHeight: '80vh', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '40px 16px', background: '#f5f5f5' }}>
