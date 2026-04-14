@@ -30,12 +30,12 @@ router.post('/register',
     if (ex.length) return fail(res, 'Email already registered', 409);
 
     const hash = await bcrypt.hash(password, 12);
-    const [result] = await pool.execute(
-      'INSERT INTO Customers(FirstName,LastName,Email,PhoneNumber,PasswordHash,LoyaltyPoints) VALUES(?,?,?,?,?,100)',
+    const [rows] = await pool.execute(
+      'INSERT INTO Customers(FirstName,LastName,Email,PhoneNumber,PasswordHash,LoyaltyPoints) VALUES(?,?,?,?,?,100) RETURNING CustomerID,FirstName,LastName,Email,LoyaltyPoints',
       [firstName, lastName, email, phone||null, hash]
     );
-    const customerID = result.insertId;
-    const [rows] = await pool.execute('SELECT CustomerID,FirstName,LastName,Email,LoyaltyPoints FROM Customers WHERE CustomerID=?', [customerID]);
+    // rows[0] has the inserted customer from RETURNING
+    const customer = rows[0];
     const customer = rows[0];
     const payload  = userPayload(customer);
     const access   = signAccess(payload);
