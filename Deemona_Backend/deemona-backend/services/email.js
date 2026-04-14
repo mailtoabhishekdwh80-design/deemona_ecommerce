@@ -66,6 +66,9 @@ const base = (title, bodyHTML) => `
 
 // ── Send helper ────────────────────────────────────────────
 const send = async ({ to, subject, html }) => {
+  console.log('[EMAIL DEBUG] SMTP_USER:', process.env.SMTP_USER ? 'SET' : 'NOT SET');
+  console.log('[EMAIL DEBUG] NODE_ENV:', process.env.NODE_ENV);
+  console.log('[EMAIL DEBUG] Sending to:', to);
   if (!process.env.SMTP_USER && process.env.NODE_ENV !== 'test') {
     console.log(`[EMAIL SKIP] No SMTP config — would send "${subject}" to ${to}`);
     return;
