@@ -275,14 +275,17 @@ export default function Checkout() {
             </div>
 
             <button onClick={placeOrder} disabled={placing} className="btn btn-gold btn-lg" style={{ width: '100%', justifyContent: 'center', marginTop: 20 }}>
-              {placing ? 'Processing…' : payMethod === 'cod' ? 'OK Place Order (COD)' : `[Lock] Pay ₹${total.toLocaleString('en-IN')}`}
+              {placing ? 'Processing…' : payMethod === 'cod' ? 'OK Place Order (COD)' : `🔒 Pay ₹${total.toLocaleString('en-IN')}`}
             </button>
 
             <div style={{ display: 'flex', justifyContent: 'center', gap: 8, marginTop: 16, flexWrap: 'wrap' }}>
-              {['UPI','Visa','Mastercard','RuPay'].map(p => <span key={p} style={{ fontSize: 10, padding: '2px 6px', background: 'var(--cream)', borderRadius: 4, color: 'var(--muted)', fontWeight: 600 }}>{p}</span>)}
+              {[
+                {text:'UPI',color:'#ff6b00'},{text:'Visa',color:'#1a1f71'},
+                {text:'Mastercard',color:'#eb001b'},{text:'RuPay',color:'#1a6634'}
+              ].map(p => <span key={p.text} style={{ fontSize:10, padding:'3px 8px', background:p.color, borderRadius:4, color:'#fff', fontWeight:700, letterSpacing:'0.5px' }}>{p.text}</span>)}
             </div>
             <p style={{ fontSize: 11, color: 'var(--muted)', textAlign: 'center', marginTop: 10 }}>
-              [Lock] Secured by Razorpay. Your payment info is never stored.
+              🔒 Secured by Razorpay. Your payment info is never stored.
             </p>
           </div>
         </div>
