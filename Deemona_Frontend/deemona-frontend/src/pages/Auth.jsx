@@ -1,9 +1,8 @@
 import React, { useState } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { useNavigate, useLocation, useParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
-
-const LOGO_SRC = null;
+import { Auth as AuthAPI } from '../api/index.js';
 
 export default function Auth({ mode }) {
   const navigate  = useNavigate();
@@ -12,18 +11,18 @@ export default function Auth({ mode }) {
   const { add: toast } = useToast();
   const from = location.state?.from?.pathname || '/';
 
-  const [tab,       setTab]     = useState('login');
+  const [tab,       setTab]     = useState(mode === 'reset' ? 'reset' : 'login');
   const [loading,   setLoading] = useState(false);
-  const [requires2FA, set2FA]   = useState(false);
-  const [form, setForm] = useState({ email: '', password: '', firstName: '', lastName: '', phone: '', totpCode: '' });
+  const [forgotSent, setForgotSent] = useState(false);
+  const [form, setForm] = useState({ email: '', password: '', firstName: '', lastName: '', phone: '', confirmPassword: '' });
 
+  const { token } = useParams();
   const update = k => e => setForm(f => ({ ...f, [k]: e.target.value }));
 
   const handleLogin = async e => {
     e.preventDefault(); setLoading(true);
     try {
-      const res = await login(form.email, form.password, form.totpCode || undefined);
-      if (res?.requires2FA) { set2FA(true); setLoading(false); return; }
+      await login(form.email, form.password);
       toast('Welcome back!', 'success');
       navigate(from, { replace: true });
     } catch (err) { toast(err?.error || 'Sign in failed', 'error'); }
@@ -40,88 +39,151 @@ export default function Auth({ mode }) {
     finally { setLoading(false); }
   };
 
+  const handleForgot = async e => {
+    e.preventDefault(); setLoading(true);
+    try {
+      await AuthAPI.forgotPassword(form.email);
+      setForgotSent(true);
+      toast('Reset link sent! Check your email.', 'success');
+    } catch (err) { toast(err?.error || 'Failed to send reset link', 'error'); }
+    finally { setLoading(false); }
+  };
+
+  const handleReset = async e => {
+    e.preventDefault();
+    if (form.password !== form.confirmPassword) { toast('Passwords do not match', 'error'); return; }
+    setLoading(true);
+    try {
+      await AuthAPI.resetPassword(token, form.password);
+      toast('Password reset successfully! Please sign in.', 'success');
+      navigate('/auth');
+    } catch (err) { toast(err?.error || 'Reset failed. Link may have expired.', 'error'); }
+    finally { setLoading(false); }
+  };
+
+  const inputStyle = { width: '100%', padding: '10px 12px', border: '1px solid #ddd', borderRadius: 6, fontSize: 14, boxSizing: 'border-box', outline: 'none' };
+  const btnStyle = { width: '100%', padding: '11px', background: '#FF9900', border: 'none', borderRadius: 6, fontSize: 15, fontWeight: 700, cursor: 'pointer', color: '#111' };
+  const linkStyle = { color: '#007185', cursor: 'pointer', fontSize: 13, textDecoration: 'underline', background: 'none', border: 'none', padding: 0 };
+
   return (
-    <div style={{ minHeight: '80vh', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '24px 16px', background: '#EAEDED' }}>
+    <div style={{ minHeight: '80vh', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '40px 16px', background: '#f5f5f5' }}>
       <div style={{ width: '100%', maxWidth: 400 }}>
 
         <div style={{ textAlign: 'center', marginBottom: 16 }}>
-          <div style={{ fontSize:24, fontWeight:800, color:"#1B3A6B" }}>Deemona</div>
+          <div style={{ fontSize: 24, fontWeight: 800, color: '#1B3A6B' }}>Deemona</div>
         </div>
 
-        <div style={{ background: '#fff', border: '1px solid #ddd', borderRadius: 6, padding: '24px 28px', boxShadow: '0 2px 4px rgba(0,0,0,.08)' }}>
-          <div style={{ display: 'flex', gap: 0, marginBottom: 20, borderBottom: '1px solid #eee' }}>
-            {['login','register'].map(t => (
-              <button key={t} onClick={() => setTab(t)} style={{
-                flex: 1, padding: '10px 0', fontSize: 14, fontWeight: tab === t ? 700 : 500,
-                background: 'none', border: 'none', borderBottom: tab === t ? '2px solid #00ACC1' : '2px solid transparent',
-                color: tab === t ? '#0F1111' : '#565959', cursor: 'pointer', marginBottom: -1,
-              }}>{t === 'login' ? 'Sign In' : 'Create account'}</button>
-            ))}
-          </div>
+        <div style={{ background: '#fff', border: '1px solid #ddd', borderRadius: 8, padding: 24 }}>
 
-          {tab === 'login' ? (
-            <form onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div>
-                <label className="input-label">Email</label>
-                <input type="email" value={form.email} onChange={update('email')} className="input" placeholder="you@example.com" required autoFocus/>
-              </div>
-              <div>
-                <label className="input-label">Password</label>
-                <input type="password" value={form.password} onChange={update('password')} className="input" placeholder="At least 8 characters" required/>
-              </div>
-              {requires2FA && (
-                <div>
-                  <label className="input-label">Authenticator code</label>
-                  <input type="text" value={form.totpCode} onChange={update('totpCode')} className="input" placeholder="6-digit code" maxLength={6} inputMode="numeric" autoFocus/>
+          {/* RESET PASSWORD MODE */}
+          {tab === 'reset' && (
+            <>
+              <h2 style={{ fontSize: 18, fontWeight: 700, marginBottom: 4 }}>Set New Password</h2>
+              <p style={{ fontSize: 13, color: '#565959', marginBottom: 20 }}>Enter your new password below.</p>
+              <form onSubmit={handleReset}>
+                <div style={{ marginBottom: 12 }}>
+                  <label style={{ fontSize: 13, fontWeight: 600, display: 'block', marginBottom: 4 }}>New Password</label>
+                  <input type="password" value={form.password} onChange={update('password')} placeholder="Min 8 characters" required style={inputStyle}/>
                 </div>
-              )}
-              <button type="submit" disabled={loading} style={{ width: '100%', padding: '10px 0', borderRadius: 4, background: 'linear-gradient(to bottom,#f7dfa5,#f0c14b)', border: '1px solid #a88734', fontSize: 14, fontWeight: 500, cursor: 'pointer', marginTop: 4 }}>
-                {loading ? 'Signing in…' : 'Sign in'}
-              </button>
-              <div style={{ fontSize: 12, color: '#565959', textAlign: 'center' }}>
-                By signing in you agree to Deemona's Terms and Privacy Policy.
-              </div>
-            </form>
-          ) : (
-            <form onSubmit={handleRegister} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                <div>
-                  <label className="input-label">First name</label>
-                  <input value={form.firstName} onChange={update('firstName')} className="input" placeholder="Priya" required/>
+                <div style={{ marginBottom: 16 }}>
+                  <label style={{ fontSize: 13, fontWeight: 600, display: 'block', marginBottom: 4 }}>Confirm Password</label>
+                  <input type="password" value={form.confirmPassword} onChange={update('confirmPassword')} placeholder="Confirm new password" required style={inputStyle}/>
                 </div>
-                <div>
-                  <label className="input-label">Last name</label>
-                  <input value={form.lastName} onChange={update('lastName')} className="input" placeholder="Sharma" required/>
-                </div>
+                <button type="submit" disabled={loading} style={btnStyle}>{loading ? 'Resetting…' : 'Reset Password'}</button>
+              </form>
+              <div style={{ textAlign: 'center', marginTop: 16 }}>
+                <button style={linkStyle} onClick={() => navigate('/auth')}>Back to Sign In</button>
               </div>
-              <div>
-                <label className="input-label">Email</label>
-                <input type="email" value={form.email} onChange={update('email')} className="input" placeholder="you@example.com" required/>
-              </div>
-              <div>
-                <label className="input-label">Mobile number (optional)</label>
-                <input type="tel" value={form.phone} onChange={update('phone')} className="input" placeholder="+91 98765 43210"/>
-              </div>
-              <div>
-                <label className="input-label">Password</label>
-                <input type="password" value={form.password} onChange={update('password')} className="input" placeholder="At least 8 characters" required minLength={8}/>
-              </div>
-              <button type="submit" disabled={loading} style={{ width: '100%', padding: '10px 0', borderRadius: 4, background: 'linear-gradient(to bottom,#f7dfa5,#f0c14b)', border: '1px solid #a88734', fontSize: 14, fontWeight: 500, cursor: 'pointer', marginTop: 4 }}>
-                {loading ? 'Creating account…' : 'Create your Deemona account'}
-              </button>
-              <p style={{ fontSize: 11, color: '#565959' }}>By creating an account you agree to Deemona's Terms of Service and Privacy Notice.</p>
-            </form>
+            </>
           )}
-        </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '16px 0', color: '#767676', fontSize: 13 }}>
-          <div style={{ flex: 1, height: 1, background: '#ddd' }}/>
-          <span>New to Deemona?</span>
-          <div style={{ flex: 1, height: 1, background: '#ddd' }}/>
+          {/* FORGOT PASSWORD MODE */}
+          {tab === 'forgot' && (
+            <>
+              <h2 style={{ fontSize: 18, fontWeight: 700, marginBottom: 4 }}>Forgot Password?</h2>
+              <p style={{ fontSize: 13, color: '#565959', marginBottom: 20 }}>Enter your registered email and we'll send you a reset link.</p>
+              {forgotSent ? (
+                <div style={{ textAlign: 'center', padding: 20 }}>
+                  <div style={{ fontSize: 48, marginBottom: 12 }}>📧</div>
+                  <h3 style={{ color: '#007600', marginBottom: 8 }}>Email Sent!</h3>
+                  <p style={{ fontSize: 13, color: '#565959', marginBottom: 16 }}>Check your inbox at <strong>{form.email}</strong> for the reset link. It expires in 1 hour.</p>
+                  <button style={linkStyle} onClick={() => setTab('login')}>Back to Sign In</button>
+                </div>
+              ) : (
+                <form onSubmit={handleForgot}>
+                  <div style={{ marginBottom: 16 }}>
+                    <label style={{ fontSize: 13, fontWeight: 600, display: 'block', marginBottom: 4 }}>Email Address</label>
+                    <input type="email" value={form.email} onChange={update('email')} placeholder="Enter your registered email" required style={inputStyle}/>
+                  </div>
+                  <button type="submit" disabled={loading} style={btnStyle}>{loading ? 'Sending…' : 'Send Reset Link'}</button>
+                  <div style={{ textAlign: 'center', marginTop: 16 }}>
+                    <button style={linkStyle} onClick={() => setTab('login')}>Back to Sign In</button>
+                  </div>
+                </form>
+              )}
+            </>
+          )}
+
+          {/* LOGIN MODE */}
+          {tab === 'login' && (
+            <>
+              <h2 style={{ fontSize: 18, fontWeight: 700, marginBottom: 20 }}>Sign In</h2>
+              <form onSubmit={handleLogin}>
+                <div style={{ marginBottom: 12 }}>
+                  <label style={{ fontSize: 13, fontWeight: 600, display: 'block', marginBottom: 4 }}>Email</label>
+                  <input type="email" value={form.email} onChange={update('email')} placeholder="Enter email" required style={inputStyle}/>
+                </div>
+                <div style={{ marginBottom: 8 }}>
+                  <label style={{ fontSize: 13, fontWeight: 600, display: 'block', marginBottom: 4 }}>Password</label>
+                  <input type="password" value={form.password} onChange={update('password')} placeholder="Enter password" required style={inputStyle}/>
+                </div>
+                <div style={{ textAlign: 'right', marginBottom: 16 }}>
+                  <button type="button" style={linkStyle} onClick={() => setTab('forgot')}>Forgot password?</button>
+                </div>
+                <button type="submit" disabled={loading} style={btnStyle}>{loading ? 'Signing in…' : 'Sign In'}</button>
+              </form>
+              <div style={{ textAlign: 'center', marginTop: 16, fontSize: 13, color: '#565959' }}>
+                New to Deemona? <button style={linkStyle} onClick={() => setTab('register')}>Create account</button>
+              </div>
+            </>
+          )}
+
+          {/* REGISTER MODE */}
+          {tab === 'register' && (
+            <>
+              <h2 style={{ fontSize: 18, fontWeight: 700, marginBottom: 20 }}>Create Account</h2>
+              <form onSubmit={handleRegister}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 12 }}>
+                  <div>
+                    <label style={{ fontSize: 13, fontWeight: 600, display: 'block', marginBottom: 4 }}>First Name</label>
+                    <input type="text" value={form.firstName} onChange={update('firstName')} placeholder="First name" required style={inputStyle}/>
+                  </div>
+                  <div>
+                    <label style={{ fontSize: 13, fontWeight: 600, display: 'block', marginBottom: 4 }}>Last Name</label>
+                    <input type="text" value={form.lastName} onChange={update('lastName')} placeholder="Last name" required style={inputStyle}/>
+                  </div>
+                </div>
+                <div style={{ marginBottom: 12 }}>
+                  <label style={{ fontSize: 13, fontWeight: 600, display: 'block', marginBottom: 4 }}>Email</label>
+                  <input type="email" value={form.email} onChange={update('email')} placeholder="Enter email" required style={inputStyle}/>
+                </div>
+                <div style={{ marginBottom: 12 }}>
+                  <label style={{ fontSize: 13, fontWeight: 600, display: 'block', marginBottom: 4 }}>Phone (optional)</label>
+                  <input type="tel" value={form.phone} onChange={update('phone')} placeholder="Phone number" style={inputStyle}/>
+                </div>
+                <div style={{ marginBottom: 16 }}>
+                  <label style={{ fontSize: 13, fontWeight: 600, display: 'block', marginBottom: 4 }}>Password</label>
+                  <input type="password" value={form.password} onChange={update('password')} placeholder="Min 8 chars, 1 uppercase, 1 number" required style={inputStyle}/>
+                </div>
+                <button type="submit" disabled={loading} style={btnStyle}>{loading ? 'Creating…' : 'Create Account'}</button>
+              </form>
+              <div style={{ textAlign: 'center', marginTop: 16, fontSize: 13, color: '#565959' }}>
+                Already have an account? <button style={linkStyle} onClick={() => setTab('login')}>Sign In</button>
+              </div>
+            </>
+          )}
+
         </div>
-        <button onClick={() => setTab(tab === 'login' ? 'register' : 'login')} style={{ width: '100%', padding: '10px 0', borderRadius: 4, background: 'linear-gradient(to bottom,#f7f8f8,#e7e9ec)', border: '1px solid #adb1b8', fontSize: 13, fontWeight: 500, cursor: 'pointer' }}>
-          {tab === 'login' ? 'Create a new account' : 'Sign in instead'}
-        </button>
       </div>
     </div>
   );
