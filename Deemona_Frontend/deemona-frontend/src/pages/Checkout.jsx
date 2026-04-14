@@ -7,31 +7,38 @@ import { Orders, Payments, Addresses } from '../api/index.js';
 
 const PAYMENT_METHODS = [
   { value: 'upi', label: 'UPI', desc: 'PhonePe, GPay, Paytm & more',
-    logos: [
-      { src: 'https://cdn.iconscout.com/icon/free/png-256/free-phonepe-logo-icon-download-in-svg-png-gif-file-formats--technology-social-media-vol-3-pack-logos-icons-3029259.png', alt: 'PhonePe', emoji: '📱' },
-      { src: 'https://cdn.iconscout.com/icon/free/png-256/free-google-pay-logo-icon-download-in-svg-png-gif-file-formats--gpay-payment-brand-pack-logos-icons-1449125.png', alt: 'GPay', emoji: '💳' },
-      { src: 'https://cdn.iconscout.com/icon/free/png-256/free-paytm-logo-icon-download-in-svg-png-gif-file-formats--technology-social-media-vol-3-pack-logos-icons-3029344.png', alt: 'Paytm', emoji: '💰' },
+    badges: [
+      { text: 'PhonePe', color: '#5f259f', textColor: '#fff' },
+      { text: 'GPay', color: '#1a73e8', textColor: '#fff' },
+      { text: 'Paytm', color: '#002970', textColor: '#fff' },
+      { text: 'UPI', color: '#ff6b00', textColor: '#fff' },
     ]},
   { value: 'credit_card', label: 'Credit Card', desc: 'Visa, Mastercard, Amex, RuPay',
-    logos: [
-      { src: 'https://cdn.iconscout.com/icon/free/png-256/free-visa-logo-icon-download-in-svg-png-gif-file-formats--credit-card-payment-brand-pack-logos-icons-226016.png', alt: 'Visa', emoji: '💳' },
-      { src: 'https://cdn.iconscout.com/icon/free/png-256/free-mastercard-logo-icon-download-in-svg-png-gif-file-formats--credit-card-payment-brand-pack-logos-icons-226024.png', alt: 'Mastercard', emoji: '💳' },
-      { src: 'https://cdn.iconscout.com/icon/free/png-256/free-american-express-logo-icon-download-in-svg-png-gif-file-formats--amex-credit-card-payment-brand-pack-logos-icons-226003.png', alt: 'Amex', emoji: '💳' },
+    badges: [
+      { text: 'VISA', color: '#1a1f71', textColor: '#fff' },
+      { text: 'MasterCard', color: '#eb001b', textColor: '#fff' },
+      { text: 'Amex', color: '#007bc1', textColor: '#fff' },
+      { text: 'RuPay', color: '#1a6634', textColor: '#fff' },
     ]},
   { value: 'debit_card', label: 'Debit Card', desc: 'All bank debit cards accepted',
-    logos: [
-      { src: 'https://cdn.iconscout.com/icon/free/png-256/free-visa-logo-icon-download-in-svg-png-gif-file-formats--credit-card-payment-brand-pack-logos-icons-226016.png', alt: 'Visa', emoji: '💳' },
-      { src: 'https://cdn.iconscout.com/icon/free/png-256/free-mastercard-logo-icon-download-in-svg-png-gif-file-formats--credit-card-payment-brand-pack-logos-icons-226024.png', alt: 'Mastercard', emoji: '💳' },
-      { src: 'https://cdn.iconscout.com/icon/free/png-256/free-rupay-logo-icon-download-in-svg-png-gif-file-formats--payment-brand-pack-logos-icons-226033.png', alt: 'RuPay', emoji: '🏦' },
+    badges: [
+      { text: 'VISA', color: '#1a1f71', textColor: '#fff' },
+      { text: 'MasterCard', color: '#eb001b', textColor: '#fff' },
+      { text: 'RuPay', color: '#1a6634', textColor: '#fff' },
+      { text: 'Maestro', color: '#007bc1', textColor: '#fff' },
     ]},
-  { value: 'net_banking', label: 'Net Banking', desc: 'SBI, HDFC, ICICI & all banks',
-    logos: [
-      { src: 'https://cdn.iconscout.com/icon/free/png-256/free-sbi-logo-icon-download-in-svg-png-gif-file-formats--state-bank-india-brand-pack-logos-icons-498615.png', alt: 'SBI', emoji: '🏦' },
-      { src: 'https://cdn.iconscout.com/icon/free/png-256/free-hdfc-logo-icon-download-in-svg-png-gif-file-formats--bank-brand-pack-logos-icons-498619.png', alt: 'HDFC', emoji: '🏦' },
-      { src: 'https://cdn.iconscout.com/icon/free/png-256/free-icici-logo-icon-download-in-svg-png-gif-file-formats--bank-brand-pack-logos-icons-498617.png', alt: 'ICICI', emoji: '🏦' },
+  { value: 'net_banking', label: 'Net Banking', desc: 'SBI, HDFC, ICICI & 50+ banks',
+    badges: [
+      { text: 'SBI', color: '#2d6a9f', textColor: '#fff' },
+      { text: 'HDFC', color: '#004c8f', textColor: '#fff' },
+      { text: 'ICICI', color: '#f37021', textColor: '#fff' },
+      { text: '50+ Banks', color: '#555', textColor: '#fff' },
     ]},
   { value: 'cod', label: 'Cash on Delivery', desc: '+₹29 handling fee applies',
-    logos: [] },
+    badges: [
+      { text: '💵 Cash', color: '#2e7d32', textColor: '#fff' },
+      { text: 'On Delivery', color: '#555', textColor: '#fff' },
+    ]},
 ];
 
 function loadRazorpay() {
@@ -212,15 +219,19 @@ export default function Checkout() {
                         {m.value === 'net_banking' && <span style={{ fontSize: 18 }}>🏦</span>}
                       </div>
                       <div style={{ fontSize: 11, color: 'var(--muted)' }}>{m.desc}</div>
-                      {m.logos && m.logos.length > 0 && (
-                        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 4 }}>
-                          {m.logos.map(logo => (
-                            <div key={logo.alt} style={{ display:'flex', alignItems:'center', justifyContent:'center', background:'#f5f5f5', borderRadius:6, padding:'3px 8px', border:'1px solid #eee', minWidth:40, height:28 }}>
-                              <img src={logo.src} alt={logo.alt}
-                                style={{ height: 20, maxWidth: 48, objectFit: 'contain' }}
-                                onError={e => { e.target.replaceWith(Object.assign(document.createElement('span'), {textContent: logo.emoji || logo.alt, style: 'font-size:12px;font-weight:600;color:#333'})); }}
-                              />
-                            </div>
+                      {m.badges && m.badges.length > 0 && (
+                        <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', marginTop: 6 }}>
+                          {m.badges.map(badge => (
+                            <span key={badge.text} style={{
+                              background: badge.color,
+                              color: badge.textColor,
+                              fontSize: 10,
+                              fontWeight: 700,
+                              padding: '3px 8px',
+                              borderRadius: 4,
+                              letterSpacing: '0.5px',
+                              display: 'inline-block',
+                            }}>{badge.text}</span>
                           ))}
                         </div>
                       )}
