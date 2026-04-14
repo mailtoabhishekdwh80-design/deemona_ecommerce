@@ -354,7 +354,7 @@ export default function Navbar() {
             </div>
             {CATEGORIES.map(cat => (
               <button key={cat}
-                onClick={() => { setMobileMenuOpen(false); navigate(`/shop/${encodeURIComponent(cat)}`); }}
+                onClick={() => { console.log('Navigating to:', `/shop/${encodeURIComponent(cat)}`); setMobileMenuOpen(false); navigate(`/shop/${encodeURIComponent(cat)}`); }}
                 style={{ display: "block", width: "100%", textAlign: "left", padding: "12px 16px", color: "#0F1111", background: "none", border: "none", borderBottom: "1px solid #f5f5f5", fontSize: 14, cursor: "pointer" }}
                 onMouseEnter={e => e.currentTarget.style.background = "#f7f8f8"}
                 onMouseLeave={e => e.currentTarget.style.background = "none"}
