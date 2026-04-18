@@ -14,6 +14,8 @@ export default function Auth({ mode }) {
   const [tab,       setTab]     = useState(mode === 'reset' ? 'reset' : 'login');
   const [loading,   setLoading] = useState(false);
   const [forgotSent, setForgotSent] = useState(false);
+  const [termsAccepted, setTermsAccepted] = useState(false);
+  const [marketingConsent, setMarketingConsent] = useState(false);
   const [form, setForm] = useState({ email: '', password: '', firstName: '', lastName: '', phone: '', confirmPassword: '' });
 
   const { token } = useParams();

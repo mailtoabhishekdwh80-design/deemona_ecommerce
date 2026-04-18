@@ -17,6 +17,9 @@ const Orders      = lazy(() => import('./pages/Orders.jsx'));
 const OrderDetail = lazy(() => import('./pages/OrderDetail.jsx'));
 const Wishlist    = lazy(() => import('./pages/Wishlist.jsx'));
 const NotFound    = lazy(() => import('./pages/NotFound.jsx'));
+const Terms       = lazy(() => import('./pages/legal/Terms.jsx'));
+const Privacy     = lazy(() => import('./pages/legal/Privacy.jsx'));
+const AUP         = lazy(() => import('./pages/legal/AUP.jsx'));
 
 // Admin pages
 const AdminLayout    = lazy(() => import('./pages/admin/AdminLayout.jsx'));
@@ -89,6 +92,9 @@ export default function App() {
               <Route path="inventory" element={<AdminInventory />} />
             </Route>
 
+            <Route path="/legal/terms"   element={<Terms />} />
+            <Route path="/legal/privacy" element={<Privacy />} />
+            <Route path="/legal/aup"     element={<AUP />} />
             <Route path="*" element={<NotFound />} />
           </Routes>
         </Suspense>
