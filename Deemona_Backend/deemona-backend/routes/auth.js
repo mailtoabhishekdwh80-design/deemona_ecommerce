@@ -55,7 +55,8 @@ router.post('/login',
       [email]
     );
     if (!rows.length) return fail(res, 'Invalid credentials', 401);
-    const c = rows[0];
+      const c = rows[0];
+    console.log('DEBUG - Customer data:', { email: c.Email, accountstatus: c.accountstatus, AccountStatus: c.AccountStatus });
     if (c.accountstatus !== 'active') {
       return fail(res, 'Account inactive', 403);
     }
