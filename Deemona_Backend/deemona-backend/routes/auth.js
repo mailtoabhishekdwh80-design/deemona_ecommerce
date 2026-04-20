@@ -377,10 +377,11 @@ router.post('/activate-account',
     
     try {
       const [[result]] = await pool.execute(
-        'UPDATE Users SET IsActive = ? WHERE Email = ?',
-        [true, email]
-      );
-      
+        await pool.execute(
+  'UPDATE "Users" SET "IsActive" = ? WHERE "Email" = ?',
+  [true, email]
+);
+            
       if (!result || result.affectedRows === 0) {
         return res.status(404).json({ error: 'User not found' });
       }
@@ -406,7 +407,7 @@ router.post('/activate-all-users',
     }
     
     try {
-      await pool.execute('UPDATE Users SET IsActive = ?', [true]);
+      await pool.execute('UPDATE "Users" SET "IsActive" = ?', [true]);
       
       res.json({ 
         success: true, 
