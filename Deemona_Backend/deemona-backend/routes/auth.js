@@ -51,16 +51,16 @@ router.post('/login',
   wrap(async (req,res) => {
     const { email, password, totpCode } = req.body;
     const [rows] = await pool.execute(
-      'SELECT CustomerID,FirstName,LastName,Email,PasswordHash,AccountStatus,FailedAttempts,LockedUntil,TwoFactorEnabled,LoyaltyPoints,LoyaltyTier FROM Customers WHERE Email=?',
+      'SELECT CustomerID,FirstName,LastName,Email,PasswordHash,accountstatus,FailedAttempts,LockedUntil,TwoFactorEnabled,LoyaltyPoints,LoyaltyTier FROM Customers WHERE Email=?',
       [email]
     );
     if (!rows.length) return fail(res, 'Invalid credentials', 401);
     const c = rows[0];
-    if (c.AccountStatus !== 'active') {
+    if (c.accountstatus !== 'active') {
       return fail(res, 'Account inactive', 403);
     }
 
-    if (c.AccountStatus !== 'active') return fail(res, `Account is ${c.AccountStatus}`, 403);
+    if (c.accountstatus !== 'active') return fail(res, `Account is ${c.accountstatus}`, 403);
     if (c.LockedUntil && new Date(c.LockedUntil) > new Date())
       return fail(res, `Account locked until ${new Date(c.LockedUntil).toISOString()}`, 429);
 
@@ -96,7 +96,7 @@ router.post('/token/refresh', wrap(async (req,res) => {
   const { refreshToken } = req.body;
   if (!refreshToken) return fail(res, 'Refresh token required', 400);
   const [rows] = await pool.execute(
-    `SELECT rt.*, c.CustomerID,c.Email,c.AccountStatus,c.LoyaltyTier,c.LoyaltyPoints,
+    `SELECT rt.*, c.CustomerID,c.Email,c.accountstatus,c.LoyaltyTier,c.LoyaltyPoints,
             a.AdminID,a.Email AS AdminEmail,a.Role
      FROM RefreshTokens rt
      LEFT JOIN Customers c ON rt.UserType='customer' AND c.CustomerID=rt.UserID
@@ -106,7 +106,7 @@ router.post('/token/refresh', wrap(async (req,res) => {
   );
   if (!rows.length) return fail(res, 'Invalid or expired refresh token', 401);
   const row = rows[0];
-  if (row.UserType==='customer' && row.AccountStatus!=='active')
+  if (row.UserType==='customer' && row.accountstatus!=='active')
     return fail(res, 'Account not active', 403);
 
   await pool.execute('UPDATE RefreshTokens SET IsRevoked=true,RevokedAt=NOW() WHERE TokenHash=?', [hashToken(refreshToken)]);
@@ -146,7 +146,7 @@ router.post('/logout/all', authenticate, wrap(async (req,res) => {
 router.get('/me', authenticate, wrap(async (req,res) => {
   const [rows] = await pool.execute(
     `SELECT CustomerID,FirstName,LastName,Email,PhoneNumber,Address,City,State,PostalCode,Country,
-            LoyaltyPoints,LoyaltyTier,PreferredPaymentMethod,RegistrationDate,LastLogin,AccountStatus,TwoFactorEnabled
+            LoyaltyPoints,LoyaltyTier,PreferredPaymentMethod,RegistrationDate,LastLogin,accountstatus,TwoFactorEnabled
      FROM Customers WHERE CustomerID=?`, [req.user.id]
   );
   if (!rows.length) return fail(res, 'User not found', 404);
