@@ -56,6 +56,9 @@ router.post('/login',
     );
     if (!rows.length) return fail(res, 'Invalid credentials', 401);
     const c = rows[0];
+    if (c.AccountStatus !== 'active') {
+      return fail(res, 'Account inactive', 403);
+    }
 
     if (c.AccountStatus !== 'active') return fail(res, `Account is ${c.AccountStatus}`, 403);
     if (c.LockedUntil && new Date(c.LockedUntil) > new Date())
