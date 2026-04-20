@@ -1,0 +1,263 @@
+/* ============================================================
+   DEEMONA FOOTER - AMAZON STYLE
+   ============================================================ */
+
+/* Back to Top */
+.back-to-top {
+  background: #37475A;
+  color: white;
+  text-align: center;
+  padding: 15px 0;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  transition: background 0.2s;
+}
+
+.back-to-top:hover {
+  background: #485769;
+}
+
+/* Main Footer */
+.footer-main {
+  background: #232F3E;
+  padding: 40px 20px 30px;
+}
+
+.footer-columns {
+  max-width: 1500px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 40px;
+}
+
+.footer-column {
+  color: white;
+}
+
+.footer-heading {
+  font-size: 16px;
+  font-weight: 700;
+  color: white;
+  margin-bottom: 14px;
+  font-family: Arial, sans-serif;
+}
+
+.footer-links {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.footer-links li {
+  margin-bottom: 8px;
+}
+
+.footer-links a {
+  color: #DDD;
+  font-size: 14px;
+  text-decoration: none;
+  transition: color 0.2s;
+  line-height: 1.5;
+}
+
+.footer-links a:hover {
+  text-decoration: underline;
+  color: white;
+}
+
+/* Logo Section */
+.footer-logo-section {
+  background: #232F3E;
+  border-top: 1px solid #3a4553;
+  padding: 30px 20px;
+}
+
+.footer-logo-content {
+  max-width: 1500px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 60px;
+}
+
+.footer-logo {
+  text-decoration: none;
+}
+
+.logo-text {
+  font-size: 28px;
+  font-weight: 700;
+  color: #FF6B35;  /* Deemona orange - matches navbar */
+  font-family: Arial, sans-serif;
+  letter-spacing: -0.5px;
+}
+
+.footer-selectors {
+  display: flex;
+  gap: 20px;
+}
+
+.selector {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  background: #37475A;
+  border: 1px solid #4a5a6e;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.selector:hover {
+  background: #485769;
+}
+
+.selector-icon,
+.flag-icon {
+  font-size: 16px;
+}
+
+.selector-text {
+  color: #DDD;
+  font-size: 13px;  /* Smaller text */
+  font-weight: 400;  /* Regular weight */
+}
+
+/* Services Section */
+.footer-services {
+  background: #131A22;
+  padding: 30px 20px;
+}
+
+.services-grid {
+  max-width: 1500px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 30px 40px;
+}
+
+.service-item {
+  color: #DDD;
+}
+
+.service-name {
+  font-size: 14px;
+  font-weight: 700;
+  color: white;
+  margin-bottom: 4px;
+  font-family: Arial, sans-serif;
+}
+
+.service-desc {
+  font-size: 12px;
+  color: #999;
+  line-height: 1.4;
+}
+
+/* Bottom Legal */
+.footer-bottom {
+  background: #131A22;
+  padding: 20px 20px 30px;
+  text-align: center;
+}
+
+.footer-legal {
+  display: flex;
+  justify-content: center;
+  gap: 30px;
+  margin-bottom: 12px;
+}
+
+.footer-legal a {
+  color: #DDD;
+  font-size: 12px;
+  text-decoration: none;
+  transition: color 0.2s;
+}
+
+.footer-legal a:hover {
+  text-decoration: underline;
+  color: white;
+}
+
+.footer-copyright {
+  color: #DDD;
+  font-size: 12px;
+}
+
+/* ============================================================
+   RESPONSIVE DESIGN
+   ============================================================ */
+
+@media (max-width: 1024px) {
+  .footer-columns {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 30px;
+  }
+
+  .services-grid {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 25px 30px;
+  }
+}
+
+@media (max-width: 768px) {
+  .footer-columns {
+    grid-template-columns: 1fr;
+    gap: 25px;
+  }
+
+  .footer-logo-content {
+    flex-direction: column;
+    gap: 20px;
+  }
+
+  .footer-selectors {
+    flex-direction: column;
+    width: 100%;
+    max-width: 300px;
+  }
+
+  .selector {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .services-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 20px;
+  }
+
+  .footer-legal {
+    flex-direction: column;
+    gap: 10px;
+  }
+}
+
+@media (max-width: 480px) {
+  .footer-main {
+    padding: 30px 15px 20px;
+  }
+
+  .footer-heading {
+    font-size: 15px;
+  }
+
+  .footer-links a {
+    font-size: 13px;
+  }
+
+  .services-grid {
+    grid-template-columns: 1fr;
+    gap: 18px;
+  }
+
+  .logo-text {
+    font-size: 24px;
+  }
+}

@@ -1,96 +1,364 @@
-// Orders.jsx
-import React, { useEffect, useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Orders as OrdersAPI } from '../api/index.js';
-import Spinner from '../components/Spinner.jsx';
+import axios from 'axios';
+import './Orders.css';
 
-const STATUS_COLORS = {
-  pending:   { bg: '#fef9c3', color: '#854d0e' },
-  confirmed: { bg: '#dbeafe', color: '#1e40af' },
-  processing:{ bg: '#ede9fe', color: '#5b21b6' },
-  shipped:   { bg: '#d1fae5', color: '#065f46' },
-  delivered: { bg: '#d1fae5', color: '#14532d' },
-  cancelled: { bg: '#fee2e2', color: '#991b1b' },
-  returned:  { bg: '#f3e8ff', color: '#6b21a8' },
-  refunded:  { bg: '#fce7f3', color: '#9d174d' },
-};
-
-export default function Orders() {
-  const [orders,  setOrders]  = useState([]);
+const Orders = () => {
+  const [activeTab, setActiveTab] = useState('orders');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [timeFilter, setTimeFilter] = useState('past 3 months');
+  const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [filter,  setFilter]  = useState('all');
+  const [error, setError] = useState(null);
+  const navigate = useNavigate();
 
   useEffect(() => {
-    OrdersAPI.list({ limit: 50 }).then(d => setOrders(d.data?.orders || [])).catch(() => []).finally(() => setLoading(false));
+    loadOrders();
   }, []);
 
-  const filtered = filter === 'all' ? orders : orders.filter(o => o.Status === filter);
-  const tabs = ['all', 'pending', 'confirmed', 'shipped', 'delivered', 'cancelled'];
+  const loadOrders = async () => {
+    setLoading(true);
+    setError(null);
+    
+    try {
+      const token = localStorage.getItem('access_token');      
+      if (!token) {
+        navigate('/auth');
+        return;
+      }
 
-  if (loading) return <Spinner full />;
+      const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:3000/api';
+      const response = await axios.get(`${API_URL}/orders`, {
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
+      });
+
+      const formattedOrders = response.data.orders.map(order => ({
+        orderId: order.order_id,
+        orderDate: new Date(order.order_date).toLocaleDateString('en-IN', {
+          day: 'numeric',
+          month: 'long',
+          year: 'numeric'
+        }),
+        total: parseFloat(order.total_amount),
+        currency: '₹',
+        shipTo: order.customer_name || 'Customer',
+        status: getOrderStatus(order.order_status),
+        deliveryDate: order.delivery_date ? 
+          new Date(order.delivery_date).toLocaleDateString('en-IN', {
+            day: 'numeric',
+            month: 'long'
+          }) : null,
+        deliveryNote: order.delivery_note,
+        trackingAvailable: order.order_status !== 'pending',
+        itemCount: order.item_count || 0
+      }));
+
+      setOrders(formattedOrders);
+      setLoading(false);
+
+    } catch (err) {
+      console.error('Failed to load orders:', err);
+      setError('Failed to load orders. Please try again.');
+      setLoading(false);
+    }
+  };
+
+  const getOrderStatus = (status) => {
+    const statusMap = {
+      'pending': 'processing',
+      'processing': 'arriving',
+      'shipped': 'arriving',
+      'delivered': 'delivered',
+      'cancelled': 'cancelled'
+    };
+    return statusMap[status] || status;
+  };
+
+  const filteredOrders = orders.filter(order => {
+    if (activeTab === 'not-shipped') {
+      return order.status === 'arriving' || order.status === 'processing';
+    }
+    if (activeTab === 'buy-again') {
+      return false;
+    }
+    if (searchQuery) {
+      const query = searchQuery.toLowerCase();
+      return order.orderId.toString().toLowerCase().includes(query);
+    }
+    return true;
+  });
+
+  const handleSearch = () => {
+    // Search is applied in real-time through filteredOrders
+  };
 
   return (
-    <div className="page-enter">
-      <div className="container" style={{ padding: '40px 24px' }}>
-        <h1 style={{ fontFamily: 'var(--display)', fontSize: 36, fontWeight: 700, marginBottom: 24 }}>My <em style={{ color: 'var(--gold)', fontStyle: 'italic' }}>Orders</em></h1>
+    <div className="orders-page">
+      <div className="breadcrumb">
+        <Link to="/profile">Your Account</Link>
+        <span className="separator">›</span>
+        <span className="current">Your Orders</span>
+      </div>
 
-        {/* Tabs */}
-        <div style={{ display: 'flex', gap: 8, borderBottom: '1px solid var(--border)', marginBottom: 24, overflowX: 'auto' }}>
-          {tabs.map(t => (
-            <button key={t} onClick={() => setFilter(t)} style={{ padding: '10px 20px', fontSize: 13, fontWeight: 600, background: 'none', border: 'none', borderBottom: filter === t ? '2px solid var(--gold)' : '2px solid transparent', color: filter === t ? 'var(--gold)' : 'var(--muted)', cursor: 'pointer', whiteSpace: 'nowrap', textTransform: 'capitalize' }}>
-              {t === 'all' ? `All (${orders.length})` : t}
-            </button>
-          ))}
+      <div className="orders-header">
+        <h1>Your Orders</h1>
+        <div className="search-section">
+          <div className="search-box">
+            <input
+              type="text"
+              placeholder="Search all orders"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyPress={(e) => e.key === 'Enter' && handleSearch()}
+            />
+          </div>
+          <button className="search-btn" onClick={handleSearch}>
+            Search Orders
+          </button>
         </div>
+      </div>
 
-        {filtered.length === 0 ? (
-          <div style={{ textAlign: 'center', padding: '60px 0' }}>
-            <div style={{ fontSize: 64, marginBottom: 16 }}>{'📦'}</div>
-            <h3 style={{ fontSize: 20, fontFamily: 'var(--display)', marginBottom: 8 }}>No orders yet</h3>
-            <Link to="/shop" className="btn btn-gold" style={{ marginTop: 12, display: 'inline-flex' }}>Start Shopping</Link>
+      <div className="tabs">
+        <button
+          className={`tab ${activeTab === 'orders' ? 'active' : ''}`}
+          onClick={() => setActiveTab('orders')}
+        >
+          Orders
+        </button>
+        <button
+          className={`tab ${activeTab === 'buy-again' ? 'active' : ''}`}
+          onClick={() => setActiveTab('buy-again')}
+        >
+          Buy Again
+        </button>
+        <button
+          className={`tab ${activeTab === 'not-shipped' ? 'active' : ''}`}
+          onClick={() => setActiveTab('not-shipped')}
+        >
+          Not Yet Shipped
+        </button>
+      </div>
+
+      <div className="filter-section">
+        <span className="order-count">
+          {filteredOrders.length} orders placed in
+        </span>
+        <select
+          className="time-filter"
+          value={timeFilter}
+          onChange={(e) => setTimeFilter(e.target.value)}
+        >
+          <option value="past 30 days">past 30 days</option>
+          <option value="past 3 months">past 3 months</option>
+          <option value="past 6 months">past 6 months</option>
+          <option value="2026">2026</option>
+          <option value="2025">2025</option>
+          <option value="2024">2024</option>
+        </select>
+      </div>
+
+      <div className="orders-list">
+        {loading ? (
+          <div className="loading">Loading your orders...</div>
+        ) : error ? (
+          <div className="error-message">
+            <p>{error}</p>
+            <button onClick={loadOrders} className="retry-btn">Retry</button>
+          </div>
+        ) : filteredOrders.length === 0 ? (
+          <div className="no-orders">
+            <p>No orders found</p>
+            <Link to="/shop" className="shop-link">Start Shopping</Link>
           </div>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            {filtered.map(order => {
-              const sc = STATUS_COLORS[order.Status] || STATUS_COLORS.pending;
-              return (
-                <Link key={order.OrderID} to={`/orders/${order.OrderID}`} style={{ background: 'var(--white)', border: '1px solid var(--border)', borderRadius: 14, padding: '20px 24px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, textDecoration: 'none', transition: 'all .2s', flexWrap: 'wrap' }}
-                  onMouseEnter={e => { e.currentTarget.style.boxShadow='var(--sh2)'; e.currentTarget.style.borderColor='var(--gold)'; }}
-                  onMouseLeave={e => { e.currentTarget.style.boxShadow='none'; e.currentTarget.style.borderColor='var(--border)'; }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-                    {(() => {
-                      try {
-                        const arr = typeof order.FirstImageURLs === 'string' ? JSON.parse(order.FirstImageURLs) : order.FirstImageURLs;
-                        const url = Array.isArray(arr) ? arr[0] : '';
-                        return url ? (
-                          <div style={{ width: 56, height: 56, borderRadius: 10, overflow: 'hidden', flexShrink: 0, border: '1px solid var(--border)', background: '#f7f8f8' }}>
-                            <img src={url} alt="Product" style={{ width: '100%', height: '100%', objectFit: 'cover' }} onError={e => e.target.style.display='none'}/>
-                          </div>
-                        ) : (
-                          <div style={{ width: 56, height: 56, background: 'linear-gradient(135deg,#1B3A6B,#2d5a9e)', borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, fontSize: 24 }}>{'📦'}</div>
-                        );
-                      } catch { return <div style={{ width: 56, height: 56, background: '#f7f8f8', borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 24 }}>{'📦'}</div>; }
-                    })()}
-                    <div>
-                      <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--ink)', marginBottom: 2 }}>Order #{order.OrderID}</div>
-                      <div style={{ fontSize: 13, color: 'var(--muted)' }}>
-                        {new Date(order.OrderDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
-                        {order.ItemCount ? ` · ${order.ItemCount} item${order.ItemCount > 1 ? 's' : ''}` : ''}
-                      </div>
-                    </div>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-                    <span style={{ fontSize: 17, fontWeight: 800, color: 'var(--ink)' }}>₹{order.TotalAmount?.toLocaleString('en-IN')}</span>
-                    <span style={{ padding: '4px 12px', borderRadius: 100, fontSize: 12, fontWeight: 700, background: sc.bg, color: sc.color, textTransform: 'capitalize' }}>{order.Status}</span>
-                    <span style={{ color: 'var(--muted)', fontSize: 18 }}>›</span>
-                  </div>
-                </Link>
-              );
-            })}
-          </div>
+          filteredOrders.map((order) => (
+            <OrderCard key={order.orderId} order={order} />
+          ))
         )}
       </div>
     </div>
   );
-}
+};
+
+const OrderCard = ({ order }) => {
+  const [showShipTo, setShowShipTo] = useState(false);
+  const [showInvoice, setShowInvoice] = useState(false);
+  const navigate = useNavigate();
+
+  const handleViewDetails = (orderId) => {
+    navigate(`/orders/${orderId}`);
+  };
+
+  const handleTrackPackage = (orderId) => {
+    navigate(`/orders/${orderId}?tab=tracking`);
+  };
+
+  const handleCancelOrder = async (orderId) => {
+    if (!window.confirm('Are you sure you want to cancel this order?')) {
+      return;
+    }
+
+    try {
+      const token = localStorage.getItem('access_token');
+      const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:3000/api';
+      
+      await axios.post(
+        `${API_URL}/orders/${orderId}/cancel`,
+        {},
+        {
+          headers: { 'Authorization': `Bearer ${token}` }
+        }
+      );
+
+      alert('Order cancelled successfully');
+      window.location.reload();
+    } catch (error) {
+      alert('Failed to cancel order. Please try again.');
+    }
+  };
+
+  const handleWriteReview = (orderId) => {
+    navigate(`/orders/${orderId}?action=review`);
+  };
+
+  const handleReturnItems = (orderId) => {
+    navigate(`/orders/${orderId}?action=return`);
+  };
+
+  return (
+    <div className="order-card">
+      <div className="order-header">
+        <div className="order-info-group">
+          <div className="info-block">
+            <div className="label">ORDER PLACED</div>
+            <div className="value">{order.orderDate}</div>
+          </div>
+          <div className="info-block">
+            <div className="label">TOTAL</div>
+            <div className="value">
+              {order.currency}{order.total.toFixed(2)}
+            </div>
+          </div>
+          <div className="info-block ship-to">
+            <div className="label">SHIP TO</div>
+            <div 
+              className="value dropdown-trigger" 
+              onClick={() => setShowShipTo(!showShipTo)}
+            >
+              {order.shipTo} <span className="dropdown-arrow">▼</span>
+            </div>
+            {showShipTo && (
+              <div className="dropdown-menu">
+                <div className="dropdown-item">{order.shipTo}</div>
+              </div>
+            )}
+          </div>
+        </div>
+        <div className="order-number-section">
+          <div className="order-number">
+            ORDER # {order.orderId}
+          </div>
+          <div className="order-actions-header">
+            <span 
+              className="link" 
+              onClick={() => handleViewDetails(order.orderId)}
+            >
+              View order details
+            </span>
+            <span className="separator">|</span>
+            <span 
+              className="link dropdown-trigger" 
+              onClick={() => setShowInvoice(!showInvoice)}
+            >
+              Invoice <span className="dropdown-arrow">▼</span>
+            </span>
+            {showInvoice && (
+              <div className="dropdown-menu invoice-menu">
+                <a 
+                  href={`${process.env.REACT_APP_API_URL}/orders/${order.orderId}/invoice`}
+                  className="dropdown-item"
+                  download
+                >
+                  Download Invoice
+                </a>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className="delivery-status">
+        {order.status === 'arriving' || order.status === 'processing' ? (
+          <h3 className="status-arriving">
+            {order.deliveryDate ? `Arriving ${order.deliveryDate}` : 'Processing'}
+          </h3>
+        ) : order.status === 'delivered' ? (
+          <>
+            <h3 className="status-delivered">
+              Delivered {order.deliveryDate}
+            </h3>
+            {order.deliveryNote && (
+              <p className="delivery-note">{order.deliveryNote}</p>
+            )}
+          </>
+        ) : (
+          <h3 className="status-other">{order.status}</h3>
+        )}
+      </div>
+
+      <div className="order-summary">
+        <p className="item-count">
+          {order.itemCount} {order.itemCount === 1 ? 'item' : 'items'}
+        </p>
+      </div>
+
+      <div className="order-actions">
+        {order.trackingAvailable && (
+          <button 
+            className="action-btn primary"
+            onClick={() => handleTrackPackage(order.orderId)}
+          >
+            Track package
+          </button>
+        )}
+        
+        {(order.status === 'arriving' || order.status === 'processing') && (
+          <button 
+            className="action-btn secondary"
+            onClick={() => handleCancelOrder(order.orderId)}
+          >
+            Request cancellation
+          </button>
+        )}
+        
+        <button 
+          className="action-btn secondary"
+          onClick={() => handleViewDetails(order.orderId)}
+        >
+          View order details
+        </button>
+        
+        {order.status === 'delivered' && (
+          <>
+            <button 
+              className="action-btn secondary"
+              onClick={() => handleWriteReview(order.orderId)}
+            >
+              Write a product review
+            </button>
+            <button 
+              className="action-btn secondary"
+              onClick={() => handleReturnItems(order.orderId)}
+            >
+              Return or replace items
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export default Orders;

@@ -42,6 +42,234 @@ const COUNTRIES = [
 
 const flagUrl = (code) => `https://flagcdn.com/w40/${code}.png`;
 
+function AddressSelector() {
+  const [open, setOpen] = useState(false);
+  const [addresses, setAddresses] = useState([]);
+  const [selectedAddress, setSelectedAddress] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const ref = useRef();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    const handler = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, []);
+
+  useEffect(() => {
+    if (open) loadAddresses();
+  }, [open]);
+
+  const loadAddresses = async () => {
+    setLoading(true);
+    try {
+      // Replace with your actual API endpoint
+      // const response = await fetch('/api/addresses', {
+      //   headers: { Authorization: `Bearer ${localStorage.getItem('access_token')}` }
+      // });
+      // const data = await response.json();
+      // setAddresses(data.addresses || []);
+      
+      // Mock data for now
+      setAddresses([
+        { id: 1, name: "Abhishek", street: "Flat No. 102, Block B1A, Samridhi Apartment", area: "Sector 18 B, Dwarka", city: "NEW DELHI", state: "DELHI", pincode: "110075", isDefault: true },
+        { id: 2, name: "Abhishek", street: "flat no. 303, block A1 Samridhi Apartment", area: "Sector 18 B, Dwarka", city: "NEW DELHI", state: "DELHI", pincode: "110075", isDefault: false },
+        { id: 3, name: "Abhishek", street: "flat no. 701, C1C block, Samridhi Apartment", area: "sector 18b, Dwarka", city: "NEW DELHI", state: "DELHI", pincode: "110075", isDefault: false },
+      ]);
+      
+      const defaultAddr = addresses.find(a => a.isDefault) || addresses[0];
+      setSelectedAddress(defaultAddr);
+    } catch (error) {
+      console.error('Failed to load addresses:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSelectAddress = (address) => {
+    setSelectedAddress(address);
+    // Save selected address to backend
+    setOpen(false);
+  };
+
+  const displayLocation = selectedAddress 
+    ? `${selectedAddress.city}, ${selectedAddress.pincode}` 
+    : "India";
+
+  return (
+    <div ref={ref} style={{ position: "relative" }}>
+      <div 
+        onClick={() => setOpen(true)}
+        style={{ 
+          display: "flex", 
+          flexDirection: "column", 
+          color: "#fff", 
+          fontSize: 14, 
+          flexShrink: 0, 
+          cursor: "pointer",
+          padding: "4px 8px",
+          border: "1px solid transparent",
+          borderRadius: 4
+        }}
+        onMouseEnter={e => e.currentTarget.style.borderColor = "#fff"}
+        onMouseLeave={e => e.currentTarget.style.borderColor = "transparent"}
+      >
+        <span style={{ color: "rgba(255,255,255,.7)", fontSize: 11 }}>Deliver to</span>
+        <span style={{ fontWeight: 700, fontSize: 14, display: "flex", alignItems: "center", gap: 4 }}>
+          📍 {displayLocation}
+        </span>
+      </div>
+
+      {open && (
+        <div style={{
+          position: "fixed",
+          inset: 0,
+          background: "rgba(0,0,0,.6)",
+          zIndex: 9999,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center"
+        }} onClick={() => setOpen(false)}>
+          <div style={{
+            background: "#fff",
+            borderRadius: 8,
+            width: "90%",
+            maxWidth: 600,
+            maxHeight: "80vh",
+            overflow: "auto",
+            boxShadow: "0 4px 24px rgba(0,0,0,.3)"
+          }} onClick={e => e.stopPropagation()}>
+            
+            {/* Header */}
+            <div style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              padding: "16px 20px",
+              borderBottom: "1px solid #ddd"
+            }}>
+              <h2 style={{ fontSize: 20, fontWeight: 700, color: "#0F1111", margin: 0 }}>
+                Choose your location
+              </h2>
+              <button onClick={() => setOpen(false)} style={{
+                background: "none",
+                border: "none",
+                fontSize: 24,
+                cursor: "pointer",
+                color: "#666",
+                padding: 0,
+                width: 32,
+                height: 32
+              }}>×</button>
+            </div>
+
+            {/* Subtitle */}
+            <div style={{ padding: "16px 20px", fontSize: 14, color: "#565959" }}>
+              Select a delivery location to see product availability and delivery options
+            </div>
+
+            {/* Addresses List */}
+            <div style={{ padding: "0 20px 20px" }}>
+              {loading ? (
+                <div style={{ textAlign: "center", padding: 40, color: "#999" }}>
+                  Loading addresses...
+                </div>
+              ) : (
+                <>
+                  {addresses.map((addr) => (
+                    <div
+                      key={addr.id}
+                      onClick={() => handleSelectAddress(addr)}
+                      style={{
+                        border: `2px solid ${selectedAddress?.id === addr.id ? "#FF9900" : "#ddd"}`,
+                        borderRadius: 8,
+                        padding: 16,
+                        marginBottom: 12,
+                        cursor: "pointer",
+                        background: selectedAddress?.id === addr.id ? "#fff8f0" : "#fff",
+                        transition: "all 0.2s"
+                      }}
+                      onMouseEnter={e => {
+                        if (selectedAddress?.id !== addr.id) {
+                          e.currentTarget.style.borderColor = "#c7c7c7";
+                        }
+                      }}
+                      onMouseLeave={e => {
+                        if (selectedAddress?.id !== addr.id) {
+                          e.currentTarget.style.borderColor = "#ddd";
+                        }
+                      }}
+                    >
+                      <div style={{ 
+                        fontSize: 15, 
+                        fontWeight: 700, 
+                        color: "#0F1111", 
+                        marginBottom: 8,
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between"
+                      }}>
+                        <span>{addr.name} {addr.street}</span>
+                        {addr.isDefault && (
+                          <span style={{
+                            fontSize: 11,
+                            background: "#232F3E",
+                            color: "#fff",
+                            padding: "2px 8px",
+                            borderRadius: 4
+                          }}>Default address</span>
+                        )}
+                      </div>
+                      <div style={{ fontSize: 13, color: "#565959", lineHeight: 1.5 }}>
+                        {addr.area}, {addr.city}, {addr.state} {addr.pincode}
+                      </div>
+                    </div>
+                  ))}
+
+                  {/* Add New Address Button */}
+                  <button
+                    onClick={() => {
+                      setOpen(false);
+                      navigate("/account?tab=addresses");
+                    }}
+                    style={{
+                      width: "100%",
+                      padding: 16,
+                      border: "2px dashed #ddd",
+                      borderRadius: 8,
+                      background: "#f7f8f8",
+                      cursor: "pointer",
+                      fontSize: 14,
+                      fontWeight: 600,
+                      color: "#007185",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: 8,
+                      marginTop: 4
+                    }}
+                    onMouseEnter={e => {
+                      e.currentTarget.style.background = "#e7f3f8";
+                      e.currentTarget.style.borderColor = "#007185";
+                    }}
+                    onMouseLeave={e => {
+                      e.currentTarget.style.background = "#f7f8f8";
+                      e.currentTarget.style.borderColor = "#ddd";
+                    }}
+                  >
+                    <span style={{ fontSize: 20 }}>+</span>
+                    Add a new address
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function LangCountrySelector() {
   const [open, setOpen] = useState(false);
   const [lang, setLang] = useState("EN");
@@ -254,7 +482,7 @@ export default function Navbar() {
   return (
     <nav style={navStyle}>
       {/* Top Bar */}
-      <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 16px", maxWidth: 1400, margin: "0 auto" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 16px", maxWidth: 1500, margin: "0 auto" }}>
         {/* Logo */}
         <Link to="/" style={{ textDecoration: "none", marginRight: 8, flexShrink: 0 }}>
           <div style={{ fontSize: 28, fontWeight: 900, color: "#fff", fontFamily: "Georgia,serif", letterSpacing: -1 }}>
@@ -262,17 +490,13 @@ export default function Navbar() {
           </div>
         </Link>
 
-        {/* Deliver to */}
-        <div style={{ display: "flex", flexDirection: "column", color: "#fff", fontSize: 12, flexShrink: 0, cursor: "pointer" }}
-          onClick={() => navigate("/account")}>
-          <span style={{ color: "rgba(255,255,255,.7)", fontSize: 10 }}>Deliver to</span>
-          <span style={{ fontWeight: 700, fontSize: 13 }}>India</span>
-        </div>
+        {/* Deliver to - Address Selector */}
+        <AddressSelector />
 
-        {/* Search Bar */}
-        <form onSubmit={handleSearch} style={{ flex: 1, display: "flex", position: "relative", minWidth: 0 }}>
+        {/* Search Bar - LIMITED WIDTH */}
+        <form onSubmit={handleSearch} style={{ flex: 1, maxWidth: 650, display: "flex", position: "relative", minWidth: 0 }}>
           <select value={catFilter} onChange={e => { setCatFilter(e.target.value); if(e.target.value !== 'All') navigate(`/shop/${encodeURIComponent(e.target.value)}`); else navigate('/shop'); }}
-            style={{ padding: "0 8px", background: "#f3f3f3", border: "none", borderRadius: "4px 0 0 4px", fontSize: 12, cursor: "pointer", flexShrink: 0, maxWidth: 100 }}>
+            style={{ padding: "0 6px", background: "#f3f3f3", border: "none", borderRadius: "4px 0 0 4px", fontSize: 11, cursor: "pointer", flexShrink: 0, width: 45 }}>
             <option value="All">All</option>
             {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
           </select>
