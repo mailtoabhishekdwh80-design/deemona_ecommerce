@@ -138,7 +138,12 @@ server.on('error', err => {
   throw err;
 });
 
-process.on('SIGTERM', () => { jobs.stop(); server.close(() => process.exit(0)); });
+process.on('SIGTERM', () => { 
+  if (jobs && typeof jobs.stop === 'function') {
+    jobs.stop(); 
+  }
+  server.close(() => process.exit(0)); 
+});
 process.on('SIGINT',  () => { jobs.stop(); server.close(() => process.exit(0)); });
 
 module.exports = app;
