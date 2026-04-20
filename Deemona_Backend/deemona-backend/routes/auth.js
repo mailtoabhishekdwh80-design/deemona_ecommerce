@@ -379,15 +379,11 @@ router.post('/activate-account',
     }
     
     try {
-      const [[result]] = await pool.execute(
-        await pool.execute(
-  'UPDATE "Users" SET "IsActive" = ? WHERE "Email" = ?',
-  [true, email]
-);
-            
-      if (!result || result.affectedRows === 0) {
-        return res.status(404).json({ error: 'User not found' });
-      }
+      // FIX: Remove the duplicate await pool.execute
+      await pool.execute(
+        'UPDATE customers SET accountstatus = ? WHERE email = ?',
+        ['active', email]
+      );
       
       res.json({ 
         success: true, 
@@ -424,5 +420,3 @@ router.post('/activate-all-users',
 );
 
 module.exports = router;  // ← Keep this at the very end
-
-module.exports = router;
