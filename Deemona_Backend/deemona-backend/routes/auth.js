@@ -361,5 +361,64 @@ router.get('/admin/activity', authenticate, adminOnly, wrap(async (req,res) => {
   );
   ok(res, rows);
 }));
+// ... existing routes ...
+
+// ============================================
+// TEMPORARY: Activate user account
+// DELETE THIS AFTER FIXING YOUR ACCOUNT!
+// ============================================
+router.post('/activate-account', 
+  wrap(async (req, res) => {
+    const { email, adminSecret } = req.body;
+    
+    if (adminSecret !== process.env.JWT_SECRET) {
+      return res.status(403).json({ error: 'Unauthorized' });
+    }
+    
+    try {
+      const [[result]] = await pool.execute(
+        'UPDATE Users SET IsActive = ? WHERE Email = ?',
+        [true, email]
+      );
+      
+      if (!result || result.affectedRows === 0) {
+        return res.status(404).json({ error: 'User not found' });
+      }
+      
+      res.json({ 
+        success: true, 
+        message: 'Account activated successfully'
+      });
+    } catch (error) {
+      console.error('Activation error:', error);
+      res.status(500).json({ error: 'Activation failed', details: error.message });
+    }
+  })
+);
+
+// Activate ALL users (optional)
+router.post('/activate-all-users', 
+  wrap(async (req, res) => {
+    const { adminSecret } = req.body;
+    
+    if (adminSecret !== process.env.JWT_SECRET) {
+      return res.status(403).json({ error: 'Unauthorized' });
+    }
+    
+    try {
+      await pool.execute('UPDATE Users SET IsActive = ?', [true]);
+      
+      res.json({ 
+        success: true, 
+        message: 'All users activated'
+      });
+    } catch (error) {
+      console.error('Activation error:', error);
+      res.status(500).json({ error: 'Activation failed', details: error.message });
+    }
+  })
+);
+
+module.exports = router;  // ← Keep this at the very end
 
 module.exports = router;
