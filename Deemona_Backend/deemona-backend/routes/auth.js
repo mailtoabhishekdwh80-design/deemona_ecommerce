@@ -55,7 +55,7 @@ router.post('/login',
       [email]
     );
     if (!rows.length) return fail(res, 'Invalid credentials', 401);
-    const c = rows[0];  // FIX: rows[0] is already the object, no destructuring needed
+    const c = rows[0][0];  // FIX: rows[0] is already the object, no destructuring needed
     console.log('DEBUG - Full customer object:', c);
     if (c.accountstatus !== 'active') {
       return fail(res, 'Account inactive', 403);
