@@ -55,11 +55,11 @@ router.post('/login',
       [email]
     );
     if (!rows.length) return fail(res, 'Invalid credentials', 401);
-    const [c] = rows[0];  // ← Destructure the array
+    const c = rows[0];  // FIX: rows[0] is already the object, no destructuring needed
     console.log('DEBUG - Full customer object:', c);
     if (c.accountstatus !== 'active') {
-
-    if (c.accountstatus !== 'active') return fail(res, `Account is ${c.accountstatus}`, 403);
+      return fail(res, 'Account inactive', 403);
+    }
     if (c.LockedUntil && new Date(c.LockedUntil) > new Date())
       return fail(res, `Account locked until ${new Date(c.LockedUntil).toISOString()}`, 429);
 
@@ -166,7 +166,6 @@ router.put('/change-password', authenticate,
   })
 );
 
-
 // GET /api/auth/test-email - debug only
 router.get('/test-email', wrap(async (req,res) => {
   console.log('[EMAIL TEST] SMTP_USER:', process.env.SMTP_USER);
@@ -265,7 +264,7 @@ router.post('/admin/login',
   wrap(async (req,res) => {
     const { email, password, totpCode } = req.body;
     const [rows] = await pool.execute(
-      'SELECT AdminID,FirstName,LastName,Email,PasswordHash,Role,IsActive,FailedAttempts,LockedUntil FROM AdminUsers WHERE Email=?',
+      'SELECT AdminID,FirstName,LastName,Email,PasswordHash,Role,IsActive,FailedAttempts,LockedUntil,TwoFactorEnabled,TwoFASecret FROM AdminUsers WHERE Email=?',
       [email]
     );
     if (!rows.length) return fail(res, 'Invalid credentials', 401);
@@ -286,12 +285,11 @@ router.post('/admin/login',
       return fail(res, 'Invalid credentials', 401);
     }
 
+    // FIX: Proper 2FA check
     if (a.TwoFactorEnabled) {
       if (!totpCode) return ok(res, { requires2FA:true });
-    if (a.TwoFactorEnabled && totpCode) {
-      if (!speakeasy.totp.verify({ secret:a.TwoFactorEnabled, encoding:'base32', token:totpCode, window:1 })) return fail(res,'Invalid 2FA code',401);
-    }
-        return fail(res, 'Invalid 2FA code', 401);
+      const ok2fa = speakeasy.totp.verify({ secret:a.TwoFASecret, encoding:'base32', token:totpCode, window:1 });
+      if (!ok2fa) return fail(res, 'Invalid 2FA code', 401);
     }
 
     await pool.execute('UPDATE AdminUsers SET FailedAttempts=0,LockedUntil=NULL,LastLogin=NOW() WHERE AdminID=?', [a.AdminID]);
@@ -363,59 +361,5 @@ router.get('/admin/activity', authenticate, adminOnly, wrap(async (req,res) => {
   );
   ok(res, rows);
 }));
-// ... existing routes ...
 
-// ============================================
-// TEMPORARY: Activate user account
-// DELETE THIS AFTER FIXING YOUR ACCOUNT!
-// ============================================
-router.post('/activate-account', 
-  wrap(async (req, res) => {
-    const { email, adminSecret } = req.body;
-    
-    if (adminSecret !== process.env.JWT_SECRET) {
-      return res.status(403).json({ error: 'Unauthorized' });
-    }
-    
-    try {
-      // FIX: Remove the duplicate await pool.execute
-      await pool.execute(
-        'UPDATE customers SET accountstatus = ? WHERE email = ?',
-        ['active', email]
-      );
-      
-      res.json({ 
-        success: true, 
-        message: 'Account activated successfully'
-      });
-    } catch (error) {
-      console.error('Activation error:', error);
-      res.status(500).json({ error: 'Activation failed', details: error.message });
-    }
-  })
-);
-
-// Activate ALL users (optional)
-router.post('/activate-all-users', 
-  wrap(async (req, res) => {
-    const { adminSecret } = req.body;
-    
-    if (adminSecret !== process.env.JWT_SECRET) {
-      return res.status(403).json({ error: 'Unauthorized' });
-    }
-    
-    try {
-      await pool.execute('UPDATE "Users" SET "IsActive" = ?', [true]);
-      
-      res.json({ 
-        success: true, 
-        message: 'All users activated'
-      });
-    } catch (error) {
-      console.error('Activation error:', error);
-      res.status(500).json({ error: 'Activation failed', details: error.message });
-    }
-  })
-);
-
-module.exports = router;  // ← Keep this at the very end
+module.exports = router;
