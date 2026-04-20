@@ -55,11 +55,11 @@ router.post('/login',
       [email]
     );
     if (!rows.length) return fail(res, 'Invalid credentials', 401);
-      const c = rows[0];
-    console.log('DEBUG - Customer data:', { email: c.Email, accountstatus: c.accountstatus, AccountStatus: c.AccountStatus });
+    const c = rows[0];
+    console.log('DEBUG - Full customer object:', c);
     if (c.accountstatus !== 'active') {
-      return fail(res, 'Account inactive', 403);
-    }
+    return fail(res, 'Account inactive', 403);
+}
 
     if (c.accountstatus !== 'active') return fail(res, `Account is ${c.accountstatus}`, 403);
     if (c.LockedUntil && new Date(c.LockedUntil) > new Date())
