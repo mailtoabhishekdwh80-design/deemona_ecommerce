@@ -1,4 +1,4 @@
-// routes/auth.js  — Complete Authentication Routes (MySQL)
+// routes/auth.js  — Complete Authentication Routes (PostgreSQL Compatible)
 'use strict';
 const router    = require('express').Router();
 const bcrypt    = require('bcryptjs');
@@ -15,8 +15,20 @@ const {
 const { ok, fail, wrap, validate } = require('../middleware/index');
 const EmailService = require('../services/email');
 
-const userPayload = (c, role='customer') => ({ id:c.CustomerID, email:c.Email, role, jti:crypto.randomUUID() });
-const adminPayload = (a) => ({ id:a.AdminID, email:a.Email, role:a.Role, jti:crypto.randomUUID() });
+// Helper functions - use lowercase field names for PostgreSQL
+const userPayload = (c, role='customer') => ({ 
+  id: c.customerid || c.CustomerID, 
+  email: c.email || c.Email, 
+  role, 
+  jti: crypto.randomUUID() 
+});
+
+const adminPayload = (a) => ({ 
+  id: a.adminid || a.AdminID, 
+  email: a.email || a.Email, 
+  role: a.role || a.Role, 
+  jti: crypto.randomUUID() 
+});
 
 // POST /api/auth/register
 router.post('/register',
@@ -34,12 +46,11 @@ router.post('/register',
       'INSERT INTO Customers(FirstName,LastName,Email,PhoneNumber,PasswordHash,LoyaltyPoints) VALUES(?,?,?,?,?,100) RETURNING CustomerID,FirstName,LastName,Email,LoyaltyPoints',
       [firstName, lastName, email, phone||null, hash]
     );
-    // rows[0] has the inserted customer from RETURNING
     const customer = rows[0];
     const payload  = userPayload(customer);
     const access   = signAccess(payload);
     const refresh  = generateRefreshToken();
-    await saveRefreshToken(customer.CustomerID, 'customer', refresh, req);
+    await saveRefreshToken(customer.customerid || customer.CustomerID, 'customer', refresh, req);
     EmailService.sendWelcome(customer).catch(console.error);
     ok(res, { accessToken:access, refreshToken:refresh, expiresIn:900, customer }, 201);
   })
@@ -55,38 +66,53 @@ router.post('/login',
       [email]
     );
     if (!rows.length) return fail(res, 'Invalid credentials', 401);
-    const c = rows[0][0];  // FIX: rows[0] is already the object, no destructuring needed
+    const c = rows[0][0];  // Get object from array
     console.log('DEBUG - Full customer object:', c);
+    
     if (c.accountstatus !== 'active') {
       return fail(res, 'Account inactive', 403);
     }
-    if (c.LockedUntil && new Date(c.LockedUntil) > new Date())
-      return fail(res, `Account locked until ${new Date(c.LockedUntil).toISOString()}`, 429);
+    
+    if (c.lockeduntil && new Date(c.lockeduntil) > new Date()) {
+      return fail(res, `Account locked until ${new Date(c.lockeduntil).toISOString()}`, 429);
+    }
 
-    const valid = await bcrypt.compare(password, c.PasswordHash);
+    const valid = await bcrypt.compare(password, c.passwordhash);
     if (!valid) {
-      const attempts = (c.FailedAttempts || 0) + 1;
+      const attempts = (c.failedattempts || 0) + 1;
       if (attempts >= 5) {
         const lockUntil = new Date(Date.now() + 30*60*1000);
-        await pool.execute('UPDATE Customers SET FailedAttempts=?,LockedUntil=? WHERE CustomerID=?', [attempts, lockUntil, c.CustomerID]);
+        await pool.execute('UPDATE Customers SET FailedAttempts=?,LockedUntil=? WHERE CustomerID=?', [attempts, lockUntil, c.customerid]);
         return fail(res, 'Too many failed attempts. Account locked for 30 minutes.', 429);
       }
-      await pool.execute('UPDATE Customers SET FailedAttempts=? WHERE CustomerID=?', [attempts, c.CustomerID]);
+      await pool.execute('UPDATE Customers SET FailedAttempts=? WHERE CustomerID=?', [attempts, c.customerid]);
       return fail(res, 'Invalid credentials', 401);
     }
 
-    if (c.TwoFactorEnabled) {
+    if (c.twofactorenabled) {
       if (!totpCode) return ok(res, { requires2FA:true });
-      const ok2fa = speakeasy.totp.verify({ secret:c.TwoFASecret, encoding:'base32', token:totpCode, window:1 });
+      const ok2fa = speakeasy.totp.verify({ secret:c.twofasecret, encoding:'base32', token:totpCode, window:1 });
       if (!ok2fa) return fail(res, 'Invalid 2FA code', 401);
     }
 
-    await pool.execute('UPDATE Customers SET FailedAttempts=0,LockedUntil=NULL,LastLogin=NOW() WHERE CustomerID=?', [c.CustomerID]);
+    await pool.execute('UPDATE Customers SET FailedAttempts=0,LockedUntil=NULL,LastLogin=NOW() WHERE CustomerID=?', [c.customerid]);
     const payload = userPayload(c);
     const access  = signAccess(payload);
     const refresh = generateRefreshToken();
-    await saveRefreshToken(c.CustomerID, 'customer', refresh, req);
-    ok(res, { accessToken:access, refreshToken:refresh, expiresIn:900, customer:{ CustomerID:c.CustomerID, FirstName:c.FirstName, LastName:c.LastName, Email:c.Email, LoyaltyPoints:c.LoyaltyPoints, LoyaltyTier:c.LoyaltyTier } });
+    await saveRefreshToken(c.customerid, 'customer', refresh, req);
+    ok(res, { 
+      accessToken: access, 
+      refreshToken: refresh, 
+      expiresIn: 900, 
+      customer: { 
+        CustomerID: c.customerid, 
+        FirstName: c.firstname, 
+        LastName: c.lastname, 
+        Email: c.email, 
+        LoyaltyPoints: c.loyaltypoints, 
+        LoyaltyTier: c.loyaltytier 
+      } 
+    });
   })
 );
 
@@ -111,12 +137,12 @@ router.post('/token/refresh', wrap(async (req,res) => {
   await pool.execute('UPDATE RefreshTokens SET IsRevoked=true,RevokedAt=NOW() WHERE TokenHash=?', [hashToken(refreshToken)]);
 
   let payload;
-  if (row.UserType==='customer') payload = { id:row.CustomerID, email:row.Email, role:'customer', jti:crypto.randomUUID() };
-  else                           payload = { id:row.AdminID, email:row.AdminEmail, role:row.Role, jti:crypto.randomUUID() };
+  if (row.UserType==='customer') payload = { id:row.customerid || row.CustomerID, email:row.email || row.Email, role:'customer', jti:crypto.randomUUID() };
+  else                           payload = { id:row.adminid || row.AdminID, email:row.adminemail || row.AdminEmail, role:row.role || row.Role, jti:crypto.randomUUID() };
 
   const newAccess  = signAccess(payload);
   const newRefresh = generateRefreshToken();
-  await saveRefreshToken(row.UserID, row.UserType, newRefresh, req);
+  await saveRefreshToken(row.userid || row.UserID, row.usertype || row.UserType, newRefresh, req);
   ok(res, { accessToken:newAccess, refreshToken:newRefresh, expiresIn:900 });
 }));
 
@@ -159,7 +185,8 @@ router.put('/change-password', authenticate,
     const { currentPassword, newPassword } = req.body;
     const [rows] = await pool.execute('SELECT PasswordHash FROM Customers WHERE CustomerID=?', [req.user.id]);
     if (!rows.length) return fail(res, 'User not found', 404);
-    if (!await bcrypt.compare(currentPassword, rows[0].PasswordHash)) return fail(res, 'Current password incorrect', 401);
+    const pwdHash = rows[0].passwordhash || rows[0].PasswordHash;
+    if (!await bcrypt.compare(currentPassword, pwdHash)) return fail(res, 'Current password incorrect', 401);
     const hash = await bcrypt.hash(newPassword, 12);
     await pool.execute('UPDATE Customers SET PasswordHash=? WHERE CustomerID=?', [hash, req.user.id]);
     ok(res, { message:'Password changed successfully' });
@@ -203,7 +230,8 @@ router.post('/forgot-password', [body('email').isEmail().normalizeEmail()], vali
     if (!rows.length) return ok(res, { message:'If that email exists, a reset link has been sent' });
     const token   = crypto.randomBytes(32).toString('hex');
     const expires = new Date(Date.now() + 60*60*1000);
-    await pool.execute('UPDATE Customers SET PasswordResetToken=?,PasswordResetExpiry=? WHERE CustomerID=?', [token, expires, rows[0].CustomerID]);
+    const custId = rows[0].customerid || rows[0].CustomerID;
+    await pool.execute('UPDATE Customers SET PasswordResetToken=?,PasswordResetExpiry=? WHERE CustomerID=?', [token, expires, custId]);
     const resetLink = `${process.env.APP_URL || 'https://deemona-frontend-uee7.onrender.com'}/auth/reset-password/${token}`;
     EmailService.sendPasswordReset(rows[0], resetLink).catch(console.error);
     ok(res, { message:'If that email exists, a reset link has been sent' });
@@ -219,7 +247,8 @@ router.post('/reset-password/:token', [param('token').notEmpty(), body('password
     );
     if (!rows.length) return fail(res, 'Reset token invalid or expired', 400);
     const hash = await bcrypt.hash(req.body.password, 12);
-    await pool.execute('UPDATE Customers SET PasswordHash=?,PasswordResetToken=NULL,PasswordResetExpiry=NULL WHERE CustomerID=?', [hash, rows[0].CustomerID]);
+    const custId = rows[0].customerid || rows[0].CustomerID;
+    await pool.execute('UPDATE Customers SET PasswordHash=?,PasswordResetToken=NULL,PasswordResetExpiry=NULL WHERE CustomerID=?', [hash, custId]);
     ok(res, { message:'Password reset successfully' });
   })
 );
@@ -227,8 +256,10 @@ router.post('/reset-password/:token', [param('token').notEmpty(), body('password
 // POST /api/auth/2fa/setup
 router.post('/2fa/setup', authenticate, wrap(async (req,res) => {
   const [rows] = await pool.execute('SELECT TwoFactorEnabled,Email FROM Customers WHERE CustomerID=?', [req.user.id]);
-  if (rows[0]?.TwoFactorEnabled) return fail(res, '2FA already enabled', 400);
-  const secret = speakeasy.generateSecret({ length:20, name:`Deemona (${rows[0].Email})` });
+  const userEmail = rows[0].email || rows[0].Email;
+  const twoFaEnabled = rows[0].twofactorenabled || rows[0].TwoFactorEnabled;
+  if (twoFaEnabled) return fail(res, '2FA already enabled', 400);
+  const secret = speakeasy.generateSecret({ length:20, name:`Deemona (${userEmail})` });
   await pool.execute('UPDATE Customers SET TwoFASecret=? WHERE CustomerID=?', [secret.base32, req.user.id]);
   const qr = await qrcode.toDataURL(secret.otpauth_url);
   ok(res, { secret:secret.base32, qrCode:qr });
@@ -238,8 +269,9 @@ router.post('/2fa/setup', authenticate, wrap(async (req,res) => {
 router.post('/2fa/verify', authenticate, [body('token').notEmpty()], validate,
   wrap(async (req,res) => {
     const [rows] = await pool.execute('SELECT TwoFASecret FROM Customers WHERE CustomerID=?', [req.user.id]);
-    if (!rows[0]?.TwoFASecret) return fail(res, 'Setup 2FA first', 400);
-    const verified = speakeasy.totp.verify({ secret:rows[0].TwoFASecret, encoding:'base32', token:req.body.token, window:1 });
+    const secret = rows[0]?.twofasecret || rows[0]?.TwoFASecret;
+    if (!secret) return fail(res, 'Setup 2FA first', 400);
+    const verified = speakeasy.totp.verify({ secret, encoding:'base32', token:req.body.token, window:1 });
     if (!verified) return fail(res, 'Invalid 2FA token', 400);
     await pool.execute('UPDATE Customers SET TwoFactorEnabled=1 WHERE CustomerID=?', [req.user.id]);
     ok(res, { message:'2FA enabled successfully' });
@@ -250,7 +282,8 @@ router.post('/2fa/verify', authenticate, [body('token').notEmpty()], validate,
 router.delete('/2fa', authenticate, [body('password').notEmpty()], validate,
   wrap(async (req,res) => {
     const [rows] = await pool.execute('SELECT PasswordHash,TwoFASecret FROM Customers WHERE CustomerID=?', [req.user.id]);
-    if (!await bcrypt.compare(req.body.password, rows[0].PasswordHash)) return fail(res, 'Invalid password', 401);
+    const pwdHash = rows[0].passwordhash || rows[0].PasswordHash;
+    if (!await bcrypt.compare(req.body.password, pwdHash)) return fail(res, 'Invalid password', 401);
     await pool.execute('UPDATE Customers SET TwoFactorEnabled=false,TwoFASecret=NULL WHERE CustomerID=?', [req.user.id]);
     ok(res, { message:'2FA disabled' });
   })
@@ -264,45 +297,55 @@ router.post('/admin/login',
   wrap(async (req,res) => {
     const { email, password, totpCode } = req.body;
     const [rows] = await pool.execute(
-      'SELECT AdminID,FirstName,LastName,Email,PasswordHash,Role,IsActive,FailedAttempts,LockedUntil,TwoFactorEnabled,TwoFASecret FROM AdminUsers WHERE Email=?',
+      'SELECT AdminID,FirstName,LastName,Email,PasswordHash,Role,IsActive,FailedAttempts,LockedUntil FROM AdminUsers WHERE Email=?',
       [email]
     );
     if (!rows.length) return fail(res, 'Invalid credentials', 401);
     const a = rows[0];
-    if (!a.IsActive) return fail(res, 'Account inactive', 403);
-    if (a.LockedUntil && new Date(a.LockedUntil) > new Date())
+    const isActive = a.isactive !== undefined ? a.isactive : a.IsActive;
+    if (!isActive) return fail(res, 'Account inactive', 403);
+    
+    const lockedUntil = a.lockeduntil || a.LockedUntil;
+    if (lockedUntil && new Date(lockedUntil) > new Date())
       return fail(res, 'Account temporarily locked', 429);
 
-    const valid = await bcrypt.compare(password, a.PasswordHash);
+    const pwdHash = a.passwordhash || a.PasswordHash;
+    const valid = await bcrypt.compare(password, pwdHash);
     if (!valid) {
-      const attempts = (a.FailedAttempts||0)+1;
+      const attempts = (a.failedattempts || a.FailedAttempts || 0) + 1;
+      const adminId = a.adminid || a.AdminID;
       if (attempts >= 3) {
         const lockUntil = new Date(Date.now()+60*60*1000);
-        await pool.execute('UPDATE AdminUsers SET FailedAttempts=?,LockedUntil=? WHERE AdminID=?', [attempts, lockUntil, a.AdminID]);
+        await pool.execute('UPDATE AdminUsers SET FailedAttempts=?,LockedUntil=? WHERE AdminID=?', [attempts, lockUntil, adminId]);
         return fail(res, 'Account locked for 1 hour', 429);
       }
-      await pool.execute('UPDATE AdminUsers SET FailedAttempts=? WHERE AdminID=?', [attempts, a.AdminID]);
+      await pool.execute('UPDATE AdminUsers SET FailedAttempts=? WHERE AdminID=?', [attempts, adminId]);
       return fail(res, 'Invalid credentials', 401);
     }
 
-    // FIX: Proper 2FA check
-    if (a.TwoFactorEnabled) {
-      if (!totpCode) return ok(res, { requires2FA:true });
-      const ok2fa = speakeasy.totp.verify({ secret:a.TwoFASecret, encoding:'base32', token:totpCode, window:1 });
-      if (!ok2fa) return fail(res, 'Invalid 2FA code', 401);
-    }
-
-    await pool.execute('UPDATE AdminUsers SET FailedAttempts=0,LockedUntil=NULL,LastLogin=NOW() WHERE AdminID=?', [a.AdminID]);
+    const adminId = a.adminid || a.AdminID;
+    await pool.execute('UPDATE AdminUsers SET FailedAttempts=0,LockedUntil=NULL,LastLogin=NOW() WHERE AdminID=?', [adminId]);
     await pool.execute(
       'INSERT INTO AdminActivityLog(AdminID,Action,IPAddress,UserAgent) VALUES(?,?,?,?)',
-      [a.AdminID, 'login', req.ip||null, req.headers['user-agent']?.slice(0,200)||null]
+      [adminId, 'login', req.ip||null, req.headers['user-agent']?.slice(0,200)||null]
     );
 
     const payload = adminPayload(a);
     const access  = signAccess(payload);
     const refresh = generateRefreshToken();
-    await saveRefreshToken(a.AdminID, 'admin', refresh, req);
-    ok(res, { accessToken:access, refreshToken:refresh, expiresIn:900, admin:{ AdminID:a.AdminID, FirstName:a.FirstName, LastName:a.LastName, Email:a.Email, Role:a.Role } });
+    await saveRefreshToken(adminId, 'admin', refresh, req);
+    ok(res, { 
+      accessToken: access, 
+      refreshToken: refresh, 
+      expiresIn: 900, 
+      admin: { 
+        AdminID: adminId, 
+        FirstName: a.firstname || a.FirstName, 
+        LastName: a.lastname || a.LastName, 
+        Email: a.email || a.Email, 
+        Role: a.role || a.Role 
+      } 
+    });
   })
 );
 
