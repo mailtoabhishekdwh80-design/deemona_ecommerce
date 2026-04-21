@@ -1,4 +1,4 @@
-// routes/commerce.js  — Cart + Orders + Shipping (PostgreSQL Fixed)
+// routes/commerce.js  — Cart + Orders + Shipping (PostgreSQL Fixed + Debug)
 'use strict';
 const router = require('express').Router();
 const { body, param } = require('express-validator');
@@ -30,36 +30,40 @@ router.post('/cart', authenticate,
     console.log('🔍 DEBUG - productID value:', req.body.productID, 'type:', typeof req.body.productID);
     
     const { productID, quantity } = req.body;
-    const [prod] = await pool.execute('SELECT productid AS ProductID, stockquantity AS StockQuantity, price AS Price FROM products WHERE productid=? AND isactive=true', [productID]);
-    const [prod] = await pool.execute('SELECT productid AS ProductID, stockquantity AS StockQuantity, price AS Price FROM products WHERE productid=? AND isactive=true', [productID]);
-     console.log('🔍 PROD RESULT:', prod);  // ADD THIS
-     console.log('🔍 PROD[0]:', prod[0]);  // ADD THIS
-    if (!prod.length) return fail(res, 'Product not found or inactive', 404);
-    if (!prod.length) return fail(res, 'Product not found or inactive', 404);
-    let [cart] = await pool.execute('SELECT cartid AS CartID FROM carts WHERE customerid=?', [req.user.id]);
-     console.log('🔍 CART RESULT:', cart);  // ADD THIS
-    if (!cart.length) {
-    if (prod[0].StockQuantity < quantity) return fail(res, `Only ${prod[0].StockQuantity} in stock`, 400);
+    
+    const [prodResult] = await pool.execute('SELECT productid AS ProductID, stockquantity AS StockQuantity, price AS Price FROM products WHERE productid=? AND isactive=true', [productID]);
+    console.log('🔍 PROD RESULT:', prodResult);
+    console.log('🔍 PROD[0]:', prodResult[0]);
+    
+    if (!prodResult.length) return fail(res, 'Product not found or inactive', 404);
+    if (prodResult[0].StockQuantity < quantity) return fail(res, `Only ${prodResult[0].StockQuantity} in stock`, 400);
 
     // Get or create cart
-    let [cart] = await pool.execute('SELECT cartid AS CartID FROM carts WHERE customerid=?', [req.user.id]);
-    const [existing] = await pool.execute('SELECT cartitemid AS CartItemID, quantity AS Quantity FROM cartitems WHERE cartid=? AND productid=?', [cartID, productID]);
-     console.log('🔍 EXISTING RESULT:', existing);  // ADD THIS
-     console.log('🔍 cartID value:', cartID, 'productID:', productID, 'prod[0].Price:', prod[0].Price);  // ADD THIS
-    if (!cart.length) {
-      const [result] = await pool.execute('INSERT INTO carts(customerid) VALUES(?)', [req.user.id]);
-      cart = [{ CartID: result.insertId }];
+    let [cartResult] = await pool.execute('SELECT cartid AS CartID FROM carts WHERE customerid=?', [req.user.id]);
+    console.log('🔍 CART RESULT:', cartResult);
+    console.log('🔍 CART[0]:', cartResult[0]);
+    
+    if (!cartResult.length) {
+      const [insertResult] = await pool.execute('INSERT INTO carts(customerid) VALUES(?)', [req.user.id]);
+      cartResult = [{ CartID: insertResult.insertId }];
+      console.log('🔍 NEW CART CREATED:', cartResult);
     }
-    const cartID = cart[0].CartID;
+    const cartID = cartResult[0].CartID;
+    console.log('🔍 cartID value:', cartID, 'type:', typeof cartID);
 
     // Check if item already in cart
-    const [existing] = await pool.execute('SELECT cartitemid AS CartItemID, quantity AS Quantity FROM cartitems WHERE cartid=? AND productid=?', [cartID, productID]);
-    if (existing.length) {
-      const newQty = existing[0].Quantity + quantity;
-      if (newQty > prod[0].StockQuantity) return fail(res, `Only ${prod[0].StockQuantity} in stock`, 400);
-      await pool.execute('UPDATE cartitems SET quantity=? WHERE cartitemid=?', [newQty, existing[0].CartItemID]);
+    const [existingResult] = await pool.execute('SELECT cartitemid AS CartItemID, quantity AS Quantity FROM cartitems WHERE cartid=? AND productid=?', [cartID, productID]);
+    console.log('🔍 EXISTING RESULT:', existingResult);
+    console.log('🔍 VALUES - cartID:', cartID, 'productID:', productID, 'price:', prodResult[0].Price);
+    
+    if (existingResult.length) {
+      const newQty = existingResult[0].Quantity + quantity;
+      if (newQty > prodResult[0].StockQuantity) return fail(res, `Only ${prodResult[0].StockQuantity} in stock`, 400);
+      console.log('🔍 UPDATING - CartItemID:', existingResult[0].CartItemID, 'newQty:', newQty);
+      await pool.execute('UPDATE cartitems SET quantity=? WHERE cartitemid=?', [newQty, existingResult[0].CartItemID]);
     } else {
-      await pool.execute('INSERT INTO cartitems(cartid,productid,quantity,price) VALUES(?,?,?,?)', [cartID, productID, quantity, prod[0].Price]);
+      console.log('🔍 INSERTING - cartID:', cartID, 'productID:', productID, 'quantity:', quantity, 'price:', prodResult[0].Price);
+      await pool.execute('INSERT INTO cartitems(cartid,productid,quantity,price) VALUES(?,?,?,?)', [cartID, productID, quantity, prodResult[0].Price]);
     }
     await pool.execute('UPDATE carts SET updatedat=NOW() WHERE cartid=?', [cartID]);
     ok(res, { message:'Item added to cart' });
@@ -79,8 +83,8 @@ router.put('/cart/:itemId', authenticate, [param('itemId').isInt(), body('quanti
       [itemId, req.user.id]
     );
     if (!ci.length) return fail(res, 'Cart item not found', 404);
-    const [prod] = await pool.execute('SELECT stockquantity AS StockQuantity FROM products WHERE productid=?', [ci[0].ProductID]);
-    if (quantity > prod[0].StockQuantity) return fail(res, 'Exceeds available stock', 400);
+    const [prodData] = await pool.execute('SELECT stockquantity AS StockQuantity FROM products WHERE productid=?', [ci[0].ProductID]);
+    if (quantity > prodData[0].StockQuantity) return fail(res, 'Exceeds available stock', 400);
     await pool.execute('UPDATE cartitems SET quantity=? WHERE cartitemid=?', [quantity, itemId]);
     ok(res, { message:'Quantity updated' });
   })
