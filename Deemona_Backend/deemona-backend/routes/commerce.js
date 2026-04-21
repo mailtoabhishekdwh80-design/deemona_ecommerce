@@ -252,7 +252,7 @@ router.get('/orders/:id', authenticate, [param('id').isInt()], validate, wrap(as
     ),
     pool.execute('SELECT * FROM shipping WHERE orderid=?', [toInt(req.params.id)]),
     pool.execute(
-      'SELECT paymentid, amount, paymentmethod, paymentstatus, paymentdate, transactionreference, currency FROM payments WHERE orderid=?', 
+      'SELECT paymentid, amount, paymentmethod, paymentstatus, paymentdate, transactionreference FROM payments WHERE orderid=?', 
       [toInt(req.params.id)]
     ),
     pool.execute(
