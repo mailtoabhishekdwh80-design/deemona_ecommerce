@@ -64,7 +64,7 @@ router.patch('/reviews/:id/helpful', authenticate, [param('id').isInt()], valida
 router.patch('/admin/reviews/:id', authenticate, adminOnly, [param('id').isInt()], validate,
   wrap(async (req,res) => {
     const { moderationStatus, reply } = req.body;
-    await pool.execute('UPDATE Reviews SET ModerationStatus=COALESCE(?,ModerationStatus),Reply=COALESCE(?,Reply),ReplyDate=IF(? IS NOT NULL,NOW(),ReplyDate)'' WHERE ReviewID=?',
+    await pool.execute('UPDATE Reviews SET ModerationStatus=COALESCE(?,ModerationStatus),Reply=COALESCE(?,Reply),ReplyDate=IF(? IS NOT NULL,NOW(),ReplyDate) WHERE ReviewID=?',
       [moderationStatus||null, reply||null, reply||null, toInt(req.params.id)]);
     if (moderationStatus==='approved') {
       const [[r]] = await pool.execute('SELECT ProductID FROM Reviews WHERE ReviewID=?', [toInt(req.params.id)]);
