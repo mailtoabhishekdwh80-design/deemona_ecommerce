@@ -25,6 +25,9 @@ router.get('/cart', authenticate, wrap(async (req,res) => {
 router.post('/cart', authenticate,
   [body('productID').isInt(), body('quantity').isInt({min:1})], validate,
   wrap(async (req,res) => {
+    console.log('🔍 DEBUG - Request Body:', JSON.stringify(req.body));
+    console.log('🔍 DEBUG - productID value:', req.body.productID, 'type:', typeof req.body.productID);
+    
     const { productID, quantity } = req.body;
     const [prod] = await pool.execute('SELECT ProductID,StockQuantity,Price FROM Products WHERE ProductID=? AND IsActive=true', [productID]);
     if (!prod.length) return fail(res, 'Product not found or inactive', 404);
