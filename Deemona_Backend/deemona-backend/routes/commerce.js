@@ -1,4 +1,4 @@
-// routes/commerce.js  — Cart + Orders + Shipping (PostgreSQL - ALL DOUBLE ARRAY FIXES)
+// routes/commerce.js  — Cart + Orders + Shipping (PostgreSQL - ALL FIXES + ORDERS ENABLED)
 'use strict';
 const router = require('express').Router();
 const { body, param } = require('express-validator');
@@ -58,7 +58,7 @@ router.post('/cart', authenticate,
       return fail(res, 'Product not found or inactive', 404);
     }
     
-    const prod = prodRows[0][0];  // DOUBLE ARRAY ACCESS
+    const prod = prodRows[0][0];
     
     if (prod.stockquantity < quantity) {
       return fail(res, `Only ${prod.stockquantity} in stock`, 400);
@@ -73,17 +73,14 @@ router.post('/cart', authenticate,
     let cartID;
     
     if (!cartRows || cartRows.length === 0 || !cartRows[0] || cartRows[0].length === 0) {
-      // Create new cart
       await pool.execute('INSERT INTO carts(customerid) VALUES(?)', [req.user.id]);
-      
       const [newCartRows] = await pool.execute(
         'SELECT MAX(cartid) as cartid FROM carts WHERE customerid=?',
         [req.user.id]
       );
-      
-      cartID = newCartRows[0][0].cartid;  // DOUBLE ARRAY ACCESS
+      cartID = newCartRows[0][0].cartid;
     } else {
-      cartID = cartRows[0][0].cartid;  // DOUBLE ARRAY ACCESS
+      cartID = cartRows[0][0].cartid;
     }
 
     // Check if item exists - DOUBLE ARRAY FIX
@@ -93,7 +90,7 @@ router.post('/cart', authenticate,
     );
     
     if (existingRows && existingRows[0] && existingRows[0].length > 0) {
-      const existing = existingRows[0][0];  // DOUBLE ARRAY ACCESS
+      const existing = existingRows[0][0];
       const newQty = existing.quantity + quantity;
       
       if (newQty > prod.stockquantity) {
@@ -139,14 +136,14 @@ router.put('/cart/:itemId', authenticate, [param('itemId').isInt(), body('quanti
       return fail(res, 'Cart item not found', 404);
     }
     
-    const cartItem = ciRows[0][0];  // DOUBLE ARRAY ACCESS
+    const cartItem = ciRows[0][0];
     
     const [prodRows] = await pool.execute(
       'SELECT stockquantity FROM products WHERE productid=?', 
       [cartItem.productid]
     );
     
-    const product = prodRows[0][0];  // DOUBLE ARRAY ACCESS
+    const product = prodRows[0][0];
     
     if (quantity > product.stockquantity) {
       return fail(res, 'Exceeds available stock', 400);
@@ -280,18 +277,231 @@ router.get('/orders/:id', authenticate, [param('id').isInt()], validate, wrap(as
   });
 }));
 
-// POST /api/orders — Simplified for now (transaction handling needs full review)
+// POST /api/orders — ENABLED with all double-array fixes
 router.post('/orders', authenticate,
   [body('items').isArray({min:1}), body('items.*.productID').isInt(), body('items.*.quantity').isInt({min:1}),
    body('shippingAddress').notEmpty(), body('paymentMethod').isIn(['upi','credit_card','debit_card','net_banking','wallet','cod','emi','gift_card'])], validate,
   wrap(async (req,res) => {
-    return fail(res, 'Order placement temporarily disabled during PostgreSQL migration', 503);
+    const { items, shippingAddress, billingAddress, paymentMethod, couponCode, pointsToRedeem=0, shippingOption='standard' } = req.body;
+
+    const conn = await pool.getConnection();
+    await conn.beginTransaction();
+    
+    try {
+      let subTotal = 0;
+      const enriched = [];
+      const GST_RATES = { 'Books':0, 'Food & Grocery':0.05 };
+
+      for (const item of items) {
+        const [pRows] = await conn.execute(
+          `SELECT p.productid, p.name, p.price, p.mrp, p.stockquantity, c.categoryname
+           FROM products p LEFT JOIN categories c ON c.categoryid=p.categoryid
+           WHERE p.productid=? AND p.isactive=true FOR UPDATE`,
+          [item.productID]
+        );
+        
+        if (!pRows || !pRows[0] || pRows[0].length === 0) {
+          throw new Error(`Product ${item.productID} not found or inactive`);
+        }
+        
+        const p = pRows[0][0];
+        if (p.stockquantity < item.quantity) {
+          throw new Error(`Insufficient stock for "${p.name}" — only ${p.stockquantity} available`);
+        }
+        
+        const gstRate = GST_RATES[p.categoryname] ?? 0.18;
+        enriched.push({ ...p, quantity: item.quantity, gstRate });
+        subTotal += parseFloat(p.price) * item.quantity;
+      }
+
+      let discountAmt = 0, discountID = null;
+      if (couponCode) {
+        const [cpRows] = await conn.execute(
+          `SELECT * FROM discounts WHERE code=? AND activestatus=1 AND NOW() BETWEEN startdate AND enddate
+           AND (usagelimit IS NULL OR usagecount < usagelimit)`,
+          [couponCode.toUpperCase()]
+        );
+        
+        if (!cpRows || !cpRows[0] || cpRows[0].length === 0) {
+          throw new Error(`Coupon '${couponCode}' is invalid or expired`);
+        }
+        
+        const cp = cpRows[0][0];
+        if (subTotal < cp.minordervalue) {
+          throw new Error(`Coupon requires minimum order ₹${cp.minordervalue}`);
+        }
+        
+        discountID = cp.discountid;
+        discountAmt = cp.discounttype === 'percentage'
+          ? Math.min(Math.round(subTotal * cp.discountpercentage / 100), cp.maxdiscountamount || Infinity)
+          : (cp.discountamount || 0);
+        discountAmt = Math.min(discountAmt, subTotal * 0.5);
+      }
+
+      let pointsDiscount = 0, pointsDeducted = 0;
+      if (pointsToRedeem > 0) {
+        const [ptsRows] = await conn.execute(
+          'SELECT loyaltypoints FROM customers WHERE customerid=?', 
+          [req.user.id]
+        );
+        const pts = (ptsRows && ptsRows[0] && ptsRows[0][0]) ? ptsRows[0][0] : null;
+        const available = pts?.loyaltypoints || 0;
+        const maxByOrder = Math.floor(subTotal * 0.2 / 0.1);
+        pointsDeducted = Math.min(pointsToRedeem, available, maxByOrder);
+        pointsDiscount = Math.round(pointsDeducted * 0.1 * 100) / 100;
+      }
+
+      const shippingCosts = { standard: subTotal >= 499 ? 0 : 49, express: 99, same_day: 199 };
+      const shippingAmt = shippingCosts[shippingOption] || 49;
+      const taxAmt = Math.round(enriched.reduce((s, i) => s + (parseFloat(i.price) * i.quantity * i.gstRate), 0) * 100) / 100;
+      const total = Math.max(0, subTotal + taxAmt + shippingAmt - discountAmt - pointsDiscount);
+
+      const addr = typeof shippingAddress === 'string' ? JSON.parse(shippingAddress) : shippingAddress;
+      const METRO = ['mumbai','delhi','bangalore','bengaluru','hyderabad','chennai','kolkata','pune'];
+      const isMetro = METRO.some(m => (addr.city || '').toLowerCase().includes(m));
+      const isRemote = String(addr.pinCode || '').startsWith('8') || String(addr.pinCode || '').startsWith('9');
+      const delivDays = isRemote ? 7 : isMetro ? 3 : 5;
+      const delivDate = new Date(); 
+      delivDate.setDate(delivDate.getDate() + delivDays);
+      if (delivDate.getDay() === 0) delivDate.setDate(delivDate.getDate() + 1);
+
+      const [orderResult] = await conn.execute(
+        `INSERT INTO orders(customerid, subtotal, taxamount, shippingamount, discountamount, totalamount,
+                            paymentmethod, shippingaddress, billingaddress, couponcode, discountid, deliverydateestimate)
+         VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [req.user.id, subTotal, taxAmt, shippingAmt, discountAmt + pointsDiscount, total, paymentMethod,
+         JSON.stringify(shippingAddress), JSON.stringify(billingAddress || shippingAddress),
+         couponCode?.toUpperCase() || null, discountID, delivDate]
+      );
+      
+      const orderID = (orderResult && orderResult[0] && orderResult[0][0]) ? orderResult[0][0].insertid : orderResult.insertId;
+
+      for (const item of enriched) {
+        await conn.execute(
+          'INSERT INTO orderitems(orderid, productid, quantity, unitprice, mrp) VALUES(?, ?, ?, ?, ?)', 
+          [orderID, item.productid, item.quantity, item.price, item.mrp]
+        );
+        await conn.execute(
+          'UPDATE products SET stockquantity = stockquantity - ? WHERE productid=?', 
+          [item.quantity, item.productid]
+        );
+      }
+
+      await conn.execute(
+        "INSERT INTO shipping(orderid, shippingstatus, estimateddeliverydate) VALUES(?, 'pending', ?)", 
+        [orderID, delivDate]
+      );
+      
+      await conn.execute(
+        "INSERT INTO payments(orderid, amount, paymentmethod, paymentstatus) VALUES(?, ?, ?, 'pending')", 
+        [orderID, total, paymentMethod]
+      );
+
+      const pointsEarned = Math.floor(total / 100);
+      await conn.execute(
+        'UPDATE customers SET loyaltypoints = loyaltypoints + ? WHERE customerid=?', 
+        [pointsEarned - pointsDeducted, req.user.id]
+      );
+
+      if (discountID) {
+        await conn.execute(
+          'UPDATE discounts SET usagecount = usagecount + 1 WHERE discountid=?', 
+          [discountID]
+        );
+      }
+      
+      await conn.execute(
+        'DELETE FROM cartitems WHERE cartid IN (SELECT cartid FROM carts WHERE customerid=?)', 
+        [req.user.id]
+      );
+      
+      await conn.execute(
+        "INSERT INTO orderstatushistory(orderid, fromstatus, tostatus, changedby, note, changedat) VALUES(?, NULL, 'pending', 'system', 'Order placed', NOW())", 
+        [orderID]
+      );
+
+      await conn.commit();
+      
+      ok(res, { 
+        orderID, 
+        totalAmount: total, 
+        subTotal, 
+        taxAmount: taxAmt, 
+        shippingAmount: shippingAmt, 
+        discountAmount: discountAmt, 
+        pointsDiscount, 
+        pointsEarned, 
+        estimatedDelivery: delivDate, 
+        message: 'Order placed successfully!' 
+      }, 201);
+      
+    } catch(e) {
+      await conn.rollback();
+      throw e;
+    } finally {
+      conn.release();
+    }
   })
 );
 
 router.patch('/orders/:id/cancel', authenticate, [param('id').isInt()], validate,
   wrap(async (req,res) => {
-    return fail(res, 'Order cancellation temporarily disabled during PostgreSQL migration', 503);
+    const { reason } = req.body;
+    const orderId = toInt(req.params.id);
+    const conn = await pool.getConnection();
+    await conn.beginTransaction();
+    
+    try {
+      const [orderRows] = await conn.execute(
+        "SELECT status, totalamount FROM orders WHERE orderid=? AND customerid=? AND status IN('pending','confirmed')", 
+        [orderId, req.user.id]
+      );
+      
+      if (!orderRows || !orderRows[0] || orderRows[0].length === 0) { 
+        await conn.rollback(); 
+        conn.release(); 
+        return fail(res, 'Order cannot be cancelled', 400); 
+      }
+      
+      const order = orderRows[0][0];
+
+      await conn.execute(
+        "UPDATE orders SET status='cancelled', notes=CONCAT(COALESCE(notes,''),' | Cancelled: ',?) WHERE orderid=?", 
+        [reason || 'Customer request', orderId]
+      );
+      
+      await conn.execute(
+        "UPDATE orderitems SET fulfillmentstatus='cancelled' WHERE orderid=?", 
+        [orderId]
+      );
+
+      const [itemRows] = await conn.execute(
+        'SELECT productid, quantity FROM orderitems WHERE orderid=?', 
+        [orderId]
+      );
+      
+      const items = (itemRows && itemRows[0]) ? itemRows[0] : [];
+      for (const item of items) {
+        await conn.execute(
+          'UPDATE products SET stockquantity = stockquantity + ? WHERE productid=?', 
+          [item.quantity, item.productid]
+        );
+      }
+
+      await conn.execute(
+        "INSERT INTO orderstatushistory(orderid, fromstatus, tostatus, changedby, note, changedat) VALUES(?, ?, ?, 'customer', ?, NOW())", 
+        [orderId, order.status, 'cancelled', reason || 'Customer request']
+      );
+      
+      await conn.commit();
+      ok(res, { message: 'Order cancelled and stock restored' });
+      
+    } catch(e) { 
+      await conn.rollback(); 
+      throw e; 
+    } finally { 
+      conn.release(); 
+    }
   })
 );
 
@@ -344,7 +554,7 @@ router.patch('/admin/orders/:id/status', authenticate, adminOnly, [param('id').i
       return fail(res, 'Order not found', 404);
     }
     
-    const order = orderRows[0][0];  // DOUBLE ARRAY ACCESS
+    const order = orderRows[0][0];
     
     await pool.execute(
       'UPDATE orders SET status=? WHERE orderid=?', 
@@ -412,7 +622,7 @@ router.get('/shipping/track/:orderId', authenticate, [param('orderId').isInt()],
       return fail(res, 'Shipping not found', 404);
     }
     
-    ok(res, sRows[0][0]);  // DOUBLE ARRAY ACCESS
+    ok(res, sRows[0][0]);
   })
 );
 
@@ -464,7 +674,7 @@ router.get('/payments/:id', authenticate, [param('id').isInt()], validate, wrap(
     return fail(res, 'Payment not found', 404);
   }
   
-  ok(res, pRows[0][0]);  // DOUBLE ARRAY ACCESS
+  ok(res, pRows[0][0]);
 }));
 
 router.patch('/payments/:id/status', authenticate, adminOnly, [param('id').isInt()], validate,
