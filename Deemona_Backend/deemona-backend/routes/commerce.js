@@ -57,7 +57,7 @@ router.post('/cart', authenticate,
     let [cartRows] = await pool.execute('SELECT cartid FROM carts WHERE customerid=?', [req.user.id]);
     let cartID;
     
-    if (!cartRows[0] || cartRows[0].length === 0) {
+    if (cartRows.length === 0) {
     const [insertResult] = await pool.execute('INSERT INTO carts(customerid) VALUES(?)', [req.user.id]);
      cartID = insertResult.insertId;  // ✅ CORRECT - No [0]
 }   else {
