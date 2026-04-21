@@ -139,7 +139,7 @@ router.post('/wishlist/:productId/move-to-cart', authenticate, [param('productId
     if (!cart.length) { const [r] = await pool.execute('INSERT INTO Carts(CustomerID) VALUES(?)', [req.user.id]); cart=[{CartID:r.insertId}]; }
     const cartID = cart[0].CartID;
     const [[existing]] = await pool.execute('SELECT CartItemID,Quantity FROM CartItems WHERE CartID=? AND ProductID=?', [cartID, pid]);
-    if (existing) await pool.execute('UPDATE CartItems SET Quantity=Quantity+1'' WHERE CartItemID=?', [existing.CartItemID]);
+    if (existing) await pool.execute('UPDATE CartItems SET Quantity=Quantity+1 WHERE CartItemID=?', [existing.CartItemID]);
     else await pool.execute('INSERT INTO CartItems(CartID,ProductID,Quantity,Price) VALUES(?,?,1,?)', [cartID, pid, p.Price]);
     await pool.execute('DELETE FROM Wishlist WHERE CustomerID=? AND ProductID=?', [req.user.id, pid]);
     ok(res, { message:'Moved to cart' });
