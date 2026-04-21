@@ -43,7 +43,7 @@ router.post('/cart', authenticate,
     if (existing.length) {
       const newQty = existing[0].Quantity + quantity;
       if (newQty > prod[0].StockQuantity) return fail(res, `Only ${prod[0].StockQuantity} in stock`, 400);
-      await pool.execute('UPDATE CartItems SET Quantity=?,UpdatedAt=NOW() WHERE CartItemID=?', [newQty, existing[0].CartItemID]);
+      await pool.execute('UPDATE CartItems SET Quantity=?`` WHERE CartItemID=?', [newQty, existing[0].CartItemID]);
     } else {
       await pool.execute('INSERT INTO CartItems(CartID,ProductID,Quantity,Price) VALUES(?,?,?,?)', [cartID, productID, quantity, prod[0].Price]);
     }
@@ -67,7 +67,7 @@ router.put('/cart/:itemId', authenticate, [param('itemId').isInt(), body('quanti
     if (!ci.length) return fail(res, 'Cart item not found', 404);
     const [prod] = await pool.execute('SELECT StockQuantity FROM Products WHERE ProductID=?', [ci[0].ProductID]);
     if (quantity > prod[0].StockQuantity) return fail(res, 'Exceeds available stock', 400);
-    await pool.execute('UPDATE CartItems SET Quantity=?,UpdatedAt=NOW() WHERE CartItemID=?', [quantity, itemId]);
+    await pool.execute('UPDATE CartItems SET Quantity=?`` WHERE CartItemID=?', [quantity, itemId]);
     ok(res, { message:'Quantity updated' });
   })
 );
@@ -214,7 +214,7 @@ router.post('/orders', authenticate,
       // 7. Insert line items + deduct stock
       for (const item of enriched) {
         await conn.execute('INSERT INTO OrderItems(OrderID,ProductID,Quantity,UnitPrice,MRP) VALUES(?,?,?,?,?)', [orderID,item.ProductID,item.quantity,item.Price,item.MRP]);
-        await conn.execute('UPDATE Products SET StockQuantity=StockQuantity-?,UpdatedAt=NOW() WHERE ProductID=?', [item.quantity,item.ProductID]);
+        await conn.execute('UPDATE Products SET StockQuantity=StockQuantity-?`` WHERE ProductID=?', [item.quantity,item.ProductID]);
       }
 
       // 8. Shipping record
@@ -258,7 +258,7 @@ router.patch('/orders/:id/cancel', authenticate, [param('id').isInt()], validate
       const [[order]] = await conn.execute("SELECT Status,TotalAmount FROM Orders WHERE OrderID=? AND CustomerID=? AND Status IN('pending','confirmed')", [orderId, req.user.id]);
       if (!order) { await conn.rollback(); conn.release(); return fail(res, 'Order cannot be cancelled', 400); }
 
-      await conn.execute("UPDATE Orders SET Status='cancelled',Notes=CONCAT(COALESCE(Notes,''),' | Cancelled: ',?),UpdatedAt=NOW() WHERE OrderID=?", [reason||'Customer request', orderId]);
+      await conn.execute("UPDATE Orders SET Status='cancelled',Notes=CONCAT(COALESCE(Notes,''),' | Cancelled: ',?)`` WHERE OrderID=?", [reason||'Customer request', orderId]);
       await conn.execute("UPDATE OrderItems SET FulfillmentStatus='cancelled' WHERE OrderID=?", [orderId]);
 
       const [items] = await conn.execute('SELECT ProductID,Quantity FROM OrderItems WHERE OrderID=?', [orderId]);
@@ -300,7 +300,7 @@ router.patch('/admin/orders/:id/status', authenticate, adminOnly, [param('id').i
     const orderId = toInt(req.params.id);
     const [[order]] = await pool.execute('SELECT Status FROM Orders WHERE OrderID=?', [orderId]);
     if (!order) return fail(res, 'Order not found', 404);
-    await pool.execute('UPDATE Orders SET Status=?,UpdatedAt=NOW() WHERE OrderID=?', [status, orderId]);
+    await pool.execute('UPDATE Orders SET Status=?`` WHERE OrderID=?', [status, orderId]);
     await pool.execute("INSERT INTO OrderStatusHistory(OrderID,FromStatus,ToStatus,ChangedBy,Note,ChangedAt) VALUES(?,?,?,?,?,NOW())", [orderId, order.Status, status, String(req.user.id), note||null]);
     if (trackingNumber) await pool.execute('UPDATE Shipping SET TrackingNumber=?,Carrier=COALESCE(?,Carrier),ShippingStatus=? WHERE OrderID=?', [trackingNumber, carrier||null, status==='shipped'?'shipped':'processing', orderId]);
     ok(res, { message:`Order status updated to '${status}'` });

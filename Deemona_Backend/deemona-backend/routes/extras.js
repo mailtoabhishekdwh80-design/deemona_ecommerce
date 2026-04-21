@@ -44,7 +44,7 @@ router.post('/products/:id/reviews', authenticate,
       [toInt(req.params.id),req.user.id,rating,title||null,comment||null,isVerified?1:0,moderationStatus]
     );
     // Update product average
-    await pool.execute("UPDATE Products SET AverageRating=(SELECT AVG(Rating*1.0) FROM Reviews WHERE ProductID=? AND ModerationStatus='approved'),ReviewsCount=(SELECT COUNT(*) FROM Reviews WHERE ProductID=? AND ModerationStatus='approved'),UpdatedAt=NOW() WHERE ProductID=?", [toInt(req.params.id),toInt(req.params.id),toInt(req.params.id)]);
+    await pool.execute("UPDATE Products SET AverageRating=(SELECT AVG(Rating*1.0) FROM Reviews WHERE ProductID=? AND ModerationStatus='approved'),ReviewsCount=(SELECT COUNT(*) FROM Reviews WHERE ProductID=? AND ModerationStatus='approved')'' WHERE ProductID=?", [toInt(req.params.id),toInt(req.params.id),toInt(req.params.id)]);
     // Award review points
     if (moderationStatus==='approved') await pool.execute('UPDATE Customers SET LoyaltyPoints=LoyaltyPoints+50 WHERE CustomerID=?', [req.user.id]);
     ok(res, { reviewID:result.insertId, moderationStatus, pointsAwarded:moderationStatus==='approved'?50:0, message:'Review submitted' }, 201);
@@ -64,7 +64,7 @@ router.patch('/reviews/:id/helpful', authenticate, [param('id').isInt()], valida
 router.patch('/admin/reviews/:id', authenticate, adminOnly, [param('id').isInt()], validate,
   wrap(async (req,res) => {
     const { moderationStatus, reply } = req.body;
-    await pool.execute('UPDATE Reviews SET ModerationStatus=COALESCE(?,ModerationStatus),Reply=COALESCE(?,Reply),ReplyDate=IF(? IS NOT NULL,NOW(),ReplyDate),UpdatedAt=NOW() WHERE ReviewID=?',
+    await pool.execute('UPDATE Reviews SET ModerationStatus=COALESCE(?,ModerationStatus),Reply=COALESCE(?,Reply),ReplyDate=IF(? IS NOT NULL,NOW(),ReplyDate)'' WHERE ReviewID=?',
       [moderationStatus||null, reply||null, reply||null, toInt(req.params.id)]);
     if (moderationStatus==='approved') {
       const [[r]] = await pool.execute('SELECT ProductID FROM Reviews WHERE ReviewID=?', [toInt(req.params.id)]);
@@ -139,7 +139,7 @@ router.post('/wishlist/:productId/move-to-cart', authenticate, [param('productId
     if (!cart.length) { const [r] = await pool.execute('INSERT INTO Carts(CustomerID) VALUES(?)', [req.user.id]); cart=[{CartID:r.insertId}]; }
     const cartID = cart[0].CartID;
     const [[existing]] = await pool.execute('SELECT CartItemID,Quantity FROM CartItems WHERE CartID=? AND ProductID=?', [cartID, pid]);
-    if (existing) await pool.execute('UPDATE CartItems SET Quantity=Quantity+1,UpdatedAt=NOW() WHERE CartItemID=?', [existing.CartItemID]);
+    if (existing) await pool.execute('UPDATE CartItems SET Quantity=Quantity+1'' WHERE CartItemID=?', [existing.CartItemID]);
     else await pool.execute('INSERT INTO CartItems(CartID,ProductID,Quantity,Price) VALUES(?,?,1,?)', [cartID, pid, p.Price]);
     await pool.execute('DELETE FROM Wishlist WHERE CustomerID=? AND ProductID=?', [req.user.id, pid]);
     ok(res, { message:'Moved to cart' });
@@ -201,7 +201,7 @@ router.put('/admin/discounts/:id', authenticate, adminOnly, [param('id').isInt()
   wrap(async (req,res) => {
     const { description,discountPercentage,discountAmount,minOrderValue,maxDiscountAmount,usageLimit,startDate,endDate,activeStatus,showPublicly } = req.body;
     await pool.execute(
-      'UPDATE Discounts SET Description=COALESCE(?,Description),DiscountPercentage=COALESCE(?,DiscountPercentage),DiscountAmount=COALESCE(?,DiscountAmount),MinOrderValue=COALESCE(?,MinOrderValue),MaxDiscountAmount=COALESCE(?,MaxDiscountAmount),UsageLimit=COALESCE(?,UsageLimit),StartDate=COALESCE(?,StartDate),EndDate=COALESCE(?,EndDate),ActiveStatus=COALESCE(?,ActiveStatus),ShowPublicly=COALESCE(?,ShowPublicly),UpdatedAt=NOW() WHERE DiscountID=?',
+      'UPDATE Discounts SET Description=COALESCE(?,Description),DiscountPercentage=COALESCE(?,DiscountPercentage),DiscountAmount=COALESCE(?,DiscountAmount),MinOrderValue=COALESCE(?,MinOrderValue),MaxDiscountAmount=COALESCE(?,MaxDiscountAmount),UsageLimit=COALESCE(?,UsageLimit),StartDate=COALESCE(?,StartDate),EndDate=COALESCE(?,EndDate),ActiveStatus=COALESCE(?,ActiveStatus),ShowPublicly=COALESCE(?,ShowPublicly)'' WHERE DiscountID=?',
       [description||null,discountPercentage||null,discountAmount||null,minOrderValue||null,maxDiscountAmount||null,usageLimit||null,startDate||null,endDate||null,activeStatus!=null?activeStatus:null,showPublicly!=null?showPublicly:null,toInt(req.params.id)]
     );
     ok(res, { message:'Discount updated' });
