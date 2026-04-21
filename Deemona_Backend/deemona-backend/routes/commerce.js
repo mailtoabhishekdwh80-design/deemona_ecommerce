@@ -369,13 +369,13 @@ router.post('/orders', authenticate,
       const [orderResult] = await conn.execute(
         `INSERT INTO orders(customerid, subtotal, taxamount, shippingamount, discountamount, totalamount,
                             paymentmethod, shippingaddress, billingaddress, couponcode)
-         VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING orderid`,
         [req.user.id, subTotal, taxAmt, shippingAmt, discountAmt + pointsDiscount, total, paymentMethod,
          JSON.stringify(shippingAddress), JSON.stringify(billingAddress || shippingAddress),
          couponCode?.toUpperCase() || null]
       );
       
-      const orderID = (orderResult && orderResult[0] && orderResult[0][0]) ? orderResult[0][0].insertid : orderResult.insertId;
+      const orderID = orderResult[0][0].orderid;
 
       for (const item of enriched) {
         await conn.execute(
