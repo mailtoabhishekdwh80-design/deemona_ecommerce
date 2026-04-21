@@ -69,20 +69,31 @@ router.post('/cart', authenticate,
       [req.user.id]
     );
     
-    let cartID;
-    
-    if (!cartRows || cartRows.length === 0) {
-      // Create new cart - PostgreSQL RETURNING syntax
-      const [newCartRows] = await pool.execute(
-        'INSERT INTO carts(customerid) VALUES($1) RETURNING cartid',
-        [req.user.id]
-      );
-      cartID = newCartRows[0].cartid;
-    } else {
-      cartID = cartRows[0].cartid;
-    }
+let cartID;
 
-    // Check if item already in cart
+if (!cartRows || cartRows.length === 0) {
+  // Create new cart - PostgreSQL RETURNING syntax
+  const [newCartRows] = await pool.execute(
+    'INSERT INTO carts(customerid) VALUES(?) RETURNING cartid',
+    [req.user.id]
+  );
+  console.log('🔍 NEW CART RESULT:', JSON.stringify(newCartRows, null, 2));
+  console.log('🔍 NEW CART [0]:', newCartRows[0]);
+  cartID = newCartRows[0]?.cartid;
+  console.log('🔍 cartID:', cartID, typeof cartID);
+  
+  if (!cartID) {
+    throw new Error('Failed to create cart - cartID is undefined');
+  }
+} else {
+  console.log('🔍 EXISTING CART:', cartRows[0]);
+  cartID = cartRows[0].cartid;
+  console.log('🔍 cartID from existing:', cartID);
+}
+
+console.log('🔍 FINAL cartID:', cartID);
+
+// Check if item already in cart
     const [existingRows] = await pool.execute(
       'SELECT cartitemid, quantity FROM cartitems WHERE cartid=? AND productid=?', 
       [cartID, productID]
