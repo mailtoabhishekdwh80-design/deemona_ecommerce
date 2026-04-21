@@ -368,11 +368,11 @@ router.post('/orders', authenticate,
 
       const [orderResult] = await conn.execute(
         `INSERT INTO orders(customerid, subtotal, taxamount, shippingamount, discountamount, totalamount,
-                            paymentmethod, shippingaddress, billingaddress, couponcode, deliverydateestimate)
-         VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                            paymentmethod, shippingaddress, billingaddress, couponcode)
+         VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [req.user.id, subTotal, taxAmt, shippingAmt, discountAmt + pointsDiscount, total, paymentMethod,
          JSON.stringify(shippingAddress), JSON.stringify(billingAddress || shippingAddress),
-         couponCode?.toUpperCase() || null, delivDate]
+         couponCode?.toUpperCase() || null]
       );
       
       const orderID = (orderResult && orderResult[0] && orderResult[0][0]) ? orderResult[0][0].insertid : orderResult.insertId;
