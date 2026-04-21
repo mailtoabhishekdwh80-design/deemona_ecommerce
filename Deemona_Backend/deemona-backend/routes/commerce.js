@@ -49,8 +49,7 @@ router.post('/cart', authenticate,
     const { productID, quantity } = req.body;
     
     const [prodRows] = await pool.execute('SELECT productid, stockquantity, price FROM products WHERE productid=? AND isactive=true', [productID]);
-    const prod = prodRows[0];
-    
+    const prod = prodRows[0];    
     if (!prod) return fail(res, 'Product not found or inactive', 404);
     if (prod.stockquantity < quantity) return fail(res, `Only ${prod.stockquantity} in stock`, 400);
 
@@ -59,11 +58,11 @@ router.post('/cart', authenticate,
     let cartID;
     
     if (!cartRows[0] || cartRows[0].length === 0) {
-      const [insertResult] = await pool.execute('INSERT INTO carts(customerid) VALUES(?)', [req.user.id]);
-      cartID = insertResult[0].insertId;
-    } else {
-      cartID = cartRows[0].cartid;
-    }
+    const [insertResult] = await pool.execute('INSERT INTO carts(customerid) VALUES(?)', [req.user.id]);
+     cartID = insertResult.insertId;  // ✅ CORRECT - No [0]
+}   else {
+     cartID = cartRows[0].cartid;
+}
 
     // Check if item already in cart
     const [existingRows] = await pool.execute('SELECT cartitemid, quantity FROM cartitems WHERE cartid=? AND productid=?', [cartID, productID]);
