@@ -1,4 +1,4 @@
-// routes/commerce.js  — Cart + Orders + Shipping (PostgreSQL - ALL FIXES + ORDERS ENABLED)
+// routes/commerce.js  — Cart + Orders + Shipping (PostgreSQL - FOR UPDATE FIX)
 'use strict';
 const router = require('express').Router();
 const { body, param } = require('express-validator');
@@ -48,7 +48,6 @@ router.post('/cart', authenticate,
   wrap(async (req,res) => {
     const { productID, quantity } = req.body;
     
-    // Check product - DOUBLE ARRAY FIX
     const [prodRows] = await pool.execute(
       'SELECT productid, stockquantity, price FROM products WHERE productid=? AND isactive=true', 
       [productID]
@@ -64,7 +63,6 @@ router.post('/cart', authenticate,
       return fail(res, `Only ${prod.stockquantity} in stock`, 400);
     }
 
-    // Get or create cart - DOUBLE ARRAY FIX
     const [cartRows] = await pool.execute(
       'SELECT cartid FROM carts WHERE customerid=?', 
       [req.user.id]
@@ -83,7 +81,6 @@ router.post('/cart', authenticate,
       cartID = cartRows[0][0].cartid;
     }
 
-    // Check if item exists - DOUBLE ARRAY FIX
     const [existingRows] = await pool.execute(
       'SELECT cartitemid, quantity FROM cartitems WHERE cartid=? AND productid=?', 
       [cartID, productID]
@@ -277,7 +274,7 @@ router.get('/orders/:id', authenticate, [param('id').isInt()], validate, wrap(as
   });
 }));
 
-// POST /api/orders — ENABLED with all double-array fixes
+// POST /api/orders — FIXED FOR UPDATE ERROR
 router.post('/orders', authenticate,
   [body('items').isArray({min:1}), body('items.*.productID').isInt(), body('items.*.quantity').isInt({min:1}),
    body('shippingAddress').notEmpty(), body('paymentMethod').isIn(['upi','credit_card','debit_card','net_banking','wallet','cod','emi','gift_card'])], validate,
@@ -293,12 +290,16 @@ router.post('/orders', authenticate,
       const GST_RATES = { 'Books':0, 'Food & Grocery':0.05 };
 
       for (const item of items) {
+        // FIXED: Removed FOR UPDATE from LEFT JOIN query
         const [pRows] = await conn.execute(
           `SELECT p.productid, p.name, p.price, p.mrp, p.stockquantity, c.categoryname
            FROM products p LEFT JOIN categories c ON c.categoryid=p.categoryid
-           WHERE p.productid=? AND p.isactive=true FOR UPDATE`,
+           WHERE p.productid=? AND p.isactive=true`,
           [item.productID]
         );
+        
+        // Lock the product row separately
+        await conn.execute('SELECT * FROM products WHERE productid=? FOR UPDATE', [item.productID]);
         
         if (!pRows || !pRows[0] || pRows[0].length === 0) {
           throw new Error(`Product ${item.productID} not found or inactive`);
@@ -648,7 +649,6 @@ router.get('/admin/shipping/sla-breaches', authenticate, adminOnly, wrap(async (
   ok(res, (rows && rows[0]) ? rows[0] : []);
 }));
 
-// Basic payment CRUD
 router.get('/payments', authenticate, wrap(async (req,res) => {
   const { page, limit, offset } = paginate(req.query);
   const isAdmin = ['admin','super_admin','manager'].includes(req.user.role);
