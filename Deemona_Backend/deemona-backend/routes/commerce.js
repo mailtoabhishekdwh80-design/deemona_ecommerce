@@ -1,4 +1,4 @@
-// routes/commerce.js  — Cart + Orders + Shipping (PostgreSQL Fixed + Debug)
+// routes/commerce.js  — Cart + Orders + Shipping (PostgreSQL FINAL FIX)
 'use strict';
 const router = require('express').Router();
 const { body, param } = require('express-validator');
@@ -18,52 +18,41 @@ router.get('/cart', authenticate, wrap(async (req,res) => {
      WHERE c.customerid=? AND p.isactive=true ORDER BY ci.addedat DESC`,
     [req.user.id]
   );
-  const subtotal = rows.reduce((s,i) => s + i.Price*i.Quantity, 0);
+  const subtotal = rows[0].reduce((s,i) => s + i.Price*i.Quantity, 0);
   const shipping = subtotal >= 499 ? 0 : 49;
-  ok(res, { items:rows, summary:{ subtotal:Math.round(subtotal*100)/100, shipping, total:Math.round((subtotal+shipping)*100)/100, count:rows.reduce((s,i)=>s+i.Quantity,0) } });
+  ok(res, { items:rows[0], summary:{ subtotal:Math.round(subtotal*100)/100, shipping, total:Math.round((subtotal+shipping)*100)/100, count:rows[0].reduce((s,i)=>s+i.Quantity,0) } });
 }));
 
 router.post('/cart', authenticate,
   [body('productID').isInt(), body('quantity').isInt({min:1})], validate,
   wrap(async (req,res) => {
-    console.log('🔍 DEBUG - Request Body:', JSON.stringify(req.body));
-    console.log('🔍 DEBUG - productID value:', req.body.productID, 'type:', typeof req.body.productID);
-    
     const { productID, quantity } = req.body;
     
-    const [prodResult] = await pool.execute('SELECT productid AS ProductID, stockquantity AS StockQuantity, price AS Price FROM products WHERE productid=? AND isactive=true', [productID]);
-    console.log('🔍 PROD RESULT:', prodResult);
-    console.log('🔍 PROD[0]:', prodResult[0]);
+    const [prodRows] = await pool.execute('SELECT productid AS ProductID, stockquantity AS StockQuantity, price AS Price FROM products WHERE productid=? AND isactive=true', [productID]);
+    const prod = prodRows[0];
     
-    if (!prodResult.length) return fail(res, 'Product not found or inactive', 404);
-    if (prodResult[0].StockQuantity < quantity) return fail(res, `Only ${prodResult[0].StockQuantity} in stock`, 400);
+    if (!prodRows[0] || prodRows[0].length === 0) return fail(res, 'Product not found or inactive', 404);
+    if (prod.StockQuantity < quantity) return fail(res, `Only ${prod.StockQuantity} in stock`, 400);
 
     // Get or create cart
-    let [cartResult] = await pool.execute('SELECT cartid AS CartID FROM carts WHERE customerid=?', [req.user.id]);
-    console.log('🔍 CART RESULT:', cartResult);
-    console.log('🔍 CART[0]:', cartResult[0]);
+    let [cartRows] = await pool.execute('SELECT cartid AS CartID FROM carts WHERE customerid=?', [req.user.id]);
     
-    if (!cartResult.length) {
+    if (!cartRows[0] || cartRows[0].length === 0) {
       const [insertResult] = await pool.execute('INSERT INTO carts(customerid) VALUES(?)', [req.user.id]);
-      cartResult = [{ CartID: insertResult.insertId }];
-      console.log('🔍 NEW CART CREATED:', cartResult);
+      cartRows = [[{ CartID: insertResult.insertId }]];
     }
-    const cartID = cartResult[0].CartID;
-    console.log('🔍 cartID value:', cartID, 'type:', typeof cartID);
+    const cartID = cartRows[0].CartID;
 
     // Check if item already in cart
-    const [existingResult] = await pool.execute('SELECT cartitemid AS CartItemID, quantity AS Quantity FROM cartitems WHERE cartid=? AND productid=?', [cartID, productID]);
-    console.log('🔍 EXISTING RESULT:', existingResult);
-    console.log('🔍 VALUES - cartID:', cartID, 'productID:', productID, 'price:', prodResult[0].Price);
+    const [existingRows] = await pool.execute('SELECT cartitemid AS CartItemID, quantity AS Quantity FROM cartitems WHERE cartid=? AND productid=?', [cartID, productID]);
     
-    if (existingResult.length) {
-      const newQty = existingResult[0].Quantity + quantity;
-      if (newQty > prodResult[0].StockQuantity) return fail(res, `Only ${prodResult[0].StockQuantity} in stock`, 400);
-      console.log('🔍 UPDATING - CartItemID:', existingResult[0].CartItemID, 'newQty:', newQty);
-      await pool.execute('UPDATE cartitems SET quantity=? WHERE cartitemid=?', [newQty, existingResult[0].CartItemID]);
+    if (existingRows[0] && existingRows[0].length > 0) {
+      const existing = existingRows[0];
+      const newQty = existing.Quantity + quantity;
+      if (newQty > prod.StockQuantity) return fail(res, `Only ${prod.StockQuantity} in stock`, 400);
+      await pool.execute('UPDATE cartitems SET quantity=? WHERE cartitemid=?', [newQty, existing.CartItemID]);
     } else {
-      console.log('🔍 INSERTING - cartID:', cartID, 'productID:', productID, 'quantity:', quantity, 'price:', prodResult[0].Price);
-      await pool.execute('INSERT INTO cartitems(cartid,productid,quantity,price) VALUES(?,?,?,?)', [cartID, productID, quantity, prodResult[0].Price]);
+      await pool.execute('INSERT INTO cartitems(cartid,productid,quantity,price) VALUES(?,?,?,?)', [cartID, productID, quantity, prod.Price]);
     }
     await pool.execute('UPDATE carts SET updatedat=NOW() WHERE cartid=?', [cartID]);
     ok(res, { message:'Item added to cart' });
@@ -78,13 +67,13 @@ router.put('/cart/:itemId', authenticate, [param('itemId').isInt(), body('quanti
       await pool.execute('DELETE FROM cartitems WHERE cartitemid=? AND cartid=(SELECT cartid FROM carts WHERE customerid=?)', [itemId, req.user.id]);
       return ok(res, { message:'Item removed' });
     }
-    const [ci] = await pool.execute(
+    const [ciRows] = await pool.execute(
       'SELECT ci.cartitemid AS CartItemID, ci.productid AS ProductID FROM cartitems ci INNER JOIN carts c ON c.cartid=ci.cartid WHERE ci.cartitemid=? AND c.customerid=?',
       [itemId, req.user.id]
     );
-    if (!ci.length) return fail(res, 'Cart item not found', 404);
-    const [prodData] = await pool.execute('SELECT stockquantity AS StockQuantity FROM products WHERE productid=?', [ci[0].ProductID]);
-    if (quantity > prodData[0].StockQuantity) return fail(res, 'Exceeds available stock', 400);
+    if (!ciRows[0] || ciRows[0].length === 0) return fail(res, 'Cart item not found', 404);
+    const [prodRows] = await pool.execute('SELECT stockquantity AS StockQuantity FROM products WHERE productid=?', [ciRows[0].ProductID]);
+    if (quantity > prodRows[0].StockQuantity) return fail(res, 'Exceeds available stock', 400);
     await pool.execute('UPDATE cartitems SET quantity=? WHERE cartitemid=?', [quantity, itemId]);
     ok(res, { message:'Quantity updated' });
   })
@@ -103,13 +92,14 @@ router.delete('/cart', authenticate, wrap(async (req,res) => {
 }));
 
 router.post('/cart/validate', authenticate, wrap(async (req,res) => {
-  const [items] = await pool.execute(
+  const [itemRows] = await pool.execute(
     `SELECT ci.cartitemid AS CartItemID, ci.productid AS ProductID, ci.quantity AS Quantity, 
             p.stockquantity AS StockQuantity, p.isactive AS IsActive, p.name AS Name
      FROM cartitems ci INNER JOIN carts c ON c.cartid=ci.cartid 
      INNER JOIN products p ON p.productid=ci.productid
      WHERE c.customerid=?`, [req.user.id]
   );
+  const items = itemRows[0];
   const issues = items.filter(i => !i.IsActive || i.Quantity > i.StockQuantity)
     .map(i => ({ productID:i.ProductID, name:i.Name, issue: !i.IsActive ? 'Product no longer available' : `Only ${i.StockQuantity} left in stock` }));
   ok(res, { valid:issues.length===0, issues });
@@ -122,7 +112,7 @@ router.get('/orders', authenticate, wrap(async (req,res) => {
   const { status } = req.query;
   const where = ['o.customerid=?']; const params = [req.user.id];
   if (status) { where.push('o.status=?'); params.push(status); }
-  const [[countRow]] = await pool.execute(`SELECT COUNT(*) AS total FROM orders o WHERE ${where.join(' AND ')}`, params);
+  const [countRows] = await pool.execute(`SELECT COUNT(*) AS total FROM orders o WHERE ${where.join(' AND ')}`, params);
   const [rows] = await pool.execute(
     `SELECT o.*, COUNT(oi.orderitemid) AS ItemCount,
             (SELECT p.imageurls FROM orderitems oi2 JOIN products p ON p.productid=oi2.productid WHERE oi2.orderid=o.orderid LIMIT 1) AS FirstImageURLs,
@@ -131,7 +121,7 @@ router.get('/orders', authenticate, wrap(async (req,res) => {
      WHERE ${where.join(' AND ')} GROUP BY o.orderid ORDER BY o.orderdate DESC LIMIT ${Number(limit)} OFFSET ${Number(offset)}`,
     params
   );
-  ok(res, { orders:rows, pagination:{ total:countRow.total, page, limit, pages:Math.ceil(countRow.total/limit) } });
+  ok(res, { orders:rows[0], pagination:{ total:countRows[0].total, page, limit, pages:Math.ceil(countRows[0].total/limit) } });
 }));
 
 router.get('/orders/:id', authenticate, [param('id').isInt()], validate, wrap(async (req,res) => {
@@ -145,8 +135,8 @@ router.get('/orders/:id', authenticate, [param('id').isInt()], validate, wrap(as
     pool.execute('SELECT paymentid,amount,paymentmethod,paymentstatus,paymentdate,transactionreference,currency FROM payments WHERE orderid=?', [toInt(req.params.id)]),
     pool.execute('SELECT * FROM orderstatushistory WHERE orderid=? ORDER BY changedat ASC', [toInt(req.params.id)]),
   ]);
-  if (!orderRows[0].length) return fail(res, 'Order not found', 404);
-  ok(res, { order:orderRows[0][0], items:items[0], shipping:shipping[0][0]||null, payment:payment[0][0]||null, history:history[0] });
+  if (!orderRows[0] || orderRows[0].length === 0) return fail(res, 'Order not found', 404);
+  ok(res, { order:orderRows[0][0], items:items[0][0], shipping:shipping[0][0]||null, payment:payment[0][0]||null, history:history[0][0] });
 }));
 
 // POST /api/orders  — place order (PostgreSQL transaction)
@@ -165,12 +155,13 @@ router.post('/orders', authenticate,
       const GST_RATES = { 'Books':0, 'Food & Grocery':0.05 };
 
       for (const item of items) {
-        const [[p]] = await conn.execute(
+        const [pRows] = await conn.execute(
           `SELECT p.productid AS ProductID,p.name AS Name,p.price AS Price,p.mrp AS MRP,p.stockquantity AS StockQuantity,c.categoryname AS CategoryName
            FROM products p LEFT JOIN categories c ON c.categoryid=p.categoryid
            WHERE p.productid=? AND p.isactive=true FOR UPDATE`,
           [item.productID]
         );
+        const p = pRows[0];
         if (!p) throw new Error(`Product ${item.productID} not found or inactive`);
         if (p.StockQuantity < item.quantity) throw new Error(`Insufficient stock for "${p.Name}" — only ${p.StockQuantity} available`);
         const gstRate = GST_RATES[p.CategoryName] ?? 0.18;
@@ -181,11 +172,12 @@ router.post('/orders', authenticate,
       // 2. Coupon
       let discountAmt=0, discountID=null;
       if (couponCode) {
-        const [[cp]] = await conn.execute(
+        const [cpRows] = await conn.execute(
           `SELECT * FROM discounts WHERE code=? AND activestatus=1 AND NOW() BETWEEN startdate AND enddate
            AND (usagelimit IS NULL OR usagecount < usagelimit)`,
           [couponCode.toUpperCase()]
         );
+        const cp = cpRows[0];
         if (!cp) throw new Error(`Coupon '${couponCode}' is invalid or expired`);
         if (subTotal < cp.minordervalue) throw new Error(`Coupon requires minimum order ₹${cp.minordervalue}`);
         discountID  = cp.discountid;
@@ -198,7 +190,8 @@ router.post('/orders', authenticate,
       // 3. Points redemption
       let pointsDiscount=0, pointsDeducted=0;
       if (pointsToRedeem>0) {
-        const [[pts]] = await conn.execute('SELECT loyaltypoints FROM customers WHERE customerid=?', [req.user.id]);
+        const [ptsRows] = await conn.execute('SELECT loyaltypoints FROM customers WHERE customerid=?', [req.user.id]);
+        const pts = ptsRows[0];
         const available  = pts?.loyaltypoints||0;
         const maxByOrder = Math.floor(subTotal*0.2/0.1);
         pointsDeducted   = Math.min(pointsToRedeem, available, maxByOrder);
@@ -229,7 +222,7 @@ router.post('/orders', authenticate,
          JSON.stringify(shippingAddress),JSON.stringify(billingAddress||shippingAddress),
          couponCode?.toUpperCase()||null,discountID,delivDate]
       );
-      const orderID = orderResult.insertId;
+      const orderID = orderResult[0].insertId;
 
       // 7. Insert line items + deduct stock
       for (const item of enriched) {
@@ -275,13 +268,15 @@ router.patch('/orders/:id/cancel', authenticate, [param('id').isInt()], validate
     const conn = await pool.getConnection();
     await conn.beginTransaction();
     try {
-      const [[order]] = await conn.execute("SELECT status,totalamount FROM orders WHERE orderid=? AND customerid=? AND status IN('pending','confirmed')", [orderId, req.user.id]);
+      const [orderRows] = await conn.execute("SELECT status,totalamount FROM orders WHERE orderid=? AND customerid=? AND status IN('pending','confirmed')", [orderId, req.user.id]);
+      const order = orderRows[0];
       if (!order) { await conn.rollback(); conn.release(); return fail(res, 'Order cannot be cancelled', 400); }
 
       await conn.execute("UPDATE orders SET status='cancelled',notes=CONCAT(COALESCE(notes,''),' | Cancelled: ',?) WHERE orderid=?", [reason||'Customer request', orderId]);
       await conn.execute("UPDATE orderitems SET fulfillmentstatus='cancelled' WHERE orderid=?", [orderId]);
 
-      const [items] = await conn.execute('SELECT productid,quantity FROM orderitems WHERE orderid=?', [orderId]);
+      const [itemRows] = await conn.execute('SELECT productid,quantity FROM orderitems WHERE orderid=?', [orderId]);
+      const items = itemRows[0];
       for (const item of items)
         await conn.execute('UPDATE products SET stockquantity=stockquantity+? WHERE productid=?', [item.quantity, item.productid]);
 
@@ -303,14 +298,14 @@ router.get('/admin/orders', authenticate, adminOnly, wrap(async (req,res) => {
   if (to)            { where.push('o.orderdate<=?');    params.push(to); }
   if (paymentMethod) { where.push('o.paymentmethod=?'); params.push(paymentMethod); }
 
-  const [[countRow]] = await pool.execute(`SELECT COUNT(*) AS total FROM orders o WHERE ${where.join(' AND ')}`, params);
+  const [countRows] = await pool.execute(`SELECT COUNT(*) AS total FROM orders o WHERE ${where.join(' AND ')}`, params);
   const [rows] = await pool.execute(
     `SELECT o.*,CONCAT(c.firstname,' ',c.lastname) AS CustomerName,c.email,COUNT(oi.orderitemid) AS ItemCount
      FROM orders o INNER JOIN customers c ON c.customerid=o.customerid LEFT JOIN orderitems oi ON oi.orderid=o.orderid
      WHERE ${where.join(' AND ')} GROUP BY o.orderid ORDER BY o.orderdate DESC LIMIT ${Number(limit)} OFFSET ${Number(offset)}`,
     params
   );
-  ok(res, { orders:rows, pagination:{ total:countRow.total, page, limit, pages:Math.ceil(countRow.total/limit) } });
+  ok(res, { orders:rows[0], pagination:{ total:countRows[0].total, page, limit, pages:Math.ceil(countRows[0].total/limit) } });
 }));
 
 // PATCH /api/admin/orders/:id/status
@@ -318,7 +313,8 @@ router.patch('/admin/orders/:id/status', authenticate, adminOnly, [param('id').i
   wrap(async (req,res) => {
     const { status, note, trackingNumber, carrier } = req.body;
     const orderId = toInt(req.params.id);
-    const [[order]] = await pool.execute('SELECT status FROM orders WHERE orderid=?', [orderId]);
+    const [orderRows] = await pool.execute('SELECT status FROM orders WHERE orderid=?', [orderId]);
+    const order = orderRows[0];
     if (!order) return fail(res, 'Order not found', 404);
     await pool.execute('UPDATE orders SET status=? WHERE orderid=?', [status, orderId]);
     await pool.execute("INSERT INTO orderstatushistory(orderid,fromstatus,tostatus,changedby,note,changedat) VALUES(?,?,?,?,?,NOW())", [orderId, order.status, status, String(req.user.id), note||null]);
@@ -335,19 +331,20 @@ router.get('/shipping', authenticate, adminOnly, wrap(async (req,res) => {
   const where = ['1=1']; const params = [];
   if (status)  { where.push('s.shippingstatus=?'); params.push(status); }
   if (carrier) { where.push('s.carrier LIKE ?');   params.push(`%${carrier}%`); }
-  const [[countRow]] = await pool.execute(`SELECT COUNT(*) AS total FROM shipping s WHERE ${where.join(' AND ')}`, params);
+  const [countRows] = await pool.execute(`SELECT COUNT(*) AS total FROM shipping s WHERE ${where.join(' AND ')}`, params);
   const [rows] = await pool.execute(
     `SELECT s.*,o.totalamount,CONCAT(c.firstname,' ',c.lastname) AS CustomerName
      FROM shipping s INNER JOIN orders o ON o.orderid=s.orderid INNER JOIN customers c ON c.customerid=o.customerid
      WHERE ${where.join(' AND ')} ORDER BY s.shippedat DESC LIMIT ${Number(limit)} OFFSET ${Number(offset)}`,
     params
   );
-  ok(res, { shipping:rows, pagination:{ total:countRow.total, page, limit, pages:Math.ceil(countRow.total/limit) } });
+  ok(res, { shipping:rows[0], pagination:{ total:countRows[0].total, page, limit, pages:Math.ceil(countRows[0].total/limit) } });
 }));
 
 router.get('/shipping/track/:orderId', authenticate, [param('orderId').isInt()], validate,
   wrap(async (req,res) => {
-    const [[s]] = await pool.execute('SELECT s.*,o.customerid FROM shipping s INNER JOIN orders o ON o.orderid=s.orderid WHERE s.orderid=?', [toInt(req.params.orderId)]);
+    const [sRows] = await pool.execute('SELECT s.*,o.customerid FROM shipping s INNER JOIN orders o ON o.orderid=s.orderid WHERE s.orderid=?', [toInt(req.params.orderId)]);
+    const s = sRows[0];
     if (!s) return fail(res, 'Shipping not found', 404);
     ok(res, s);
   })
@@ -355,8 +352,7 @@ router.get('/shipping/track/:orderId', authenticate, [param('orderId').isInt()],
 
 router.patch('/admin/shipping/:id/attempt', authenticate, adminOnly, [param('id').isInt()], validate,
   wrap(async (req,res) => {
-    const { note } = req.body;
-    await pool.execute('UPDATE shipping SET deliveryattempts=COALESCE(deliveryattempts,0)+1,deliverynotes=CONCAT(COALESCE(deliverynotes,\'\'),\' | \',?) WHERE shippingid=?', [note||'Attempted', toInt(req.params.id)]);
+    const { note } = await pool.execute('UPDATE shipping SET deliveryattempts=COALESCE(deliveryattempts,0)+1,deliverynotes=CONCAT(COALESCE(deliverynotes,\'\'),\' | \',?) WHERE shippingid=?', [note||'Attempted', toInt(req.params.id)]);
     ok(res, { message:'Delivery attempt recorded' });
   })
 );
@@ -368,7 +364,7 @@ router.get('/admin/shipping/sla-breaches', authenticate, adminOnly, wrap(async (
      WHERE s.shippingstatus NOT IN ('delivered','returned') AND s.estimateddeliverydate < NOW()
      ORDER BY DaysOverdue DESC`
   );
-  ok(res, rows);
+  ok(res, rows[0]);
 }));
 
 // Basic payment CRUD (gateway handled by payments.js)
@@ -378,11 +374,12 @@ router.get('/payments', authenticate, wrap(async (req,res) => {
   const where = isAdmin ? '1=1' : 'p.orderid IN (SELECT orderid FROM orders WHERE customerid=?)';
   const params = isAdmin ? [limit, offset] : [req.user.id, limit, offset];
   const [rows] = await pool.execute(`SELECT p.*,o.customerid FROM payments p INNER JOIN orders o ON o.orderid=p.orderid WHERE ${where} ORDER BY p.paymentdate DESC LIMIT ? OFFSET ?`, params);
-  ok(res, rows);
+  ok(res, rows[0]);
 }));
 
 router.get('/payments/:id', authenticate, [param('id').isInt()], validate, wrap(async (req,res) => {
-  const [[p]] = await pool.execute('SELECT p.*,o.customerid FROM payments p INNER JOIN orders o ON o.orderid=p.orderid WHERE p.paymentid=?', [toInt(req.params.id)]);
+  const [pRows] = await pool.execute('SELECT p.*,o.customerid FROM payments p INNER JOIN orders o ON o.orderid=p.orderid WHERE p.paymentid=?', [toInt(req.params.id)]);
+  const p = pRows[0];
   if (!p) return fail(res, 'Payment not found', 404);
   ok(res, p);
 }));
