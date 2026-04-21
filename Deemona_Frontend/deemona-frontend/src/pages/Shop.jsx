@@ -45,7 +45,11 @@ export default function Shop() {
   const [rating,   setRating]   = useState('');
 
   useEffect(() => {
-    Categories.list().then(d => setCategories(d.data || [])).catch(() => {});
+    Categories.list().then(d => {
+      // FIXED: Handle both lowercase and uppercase field names
+      const cats = d.data || [];
+      setCategories(cats);
+    }).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -53,7 +57,14 @@ export default function Shop() {
     if (!category) { setBrands([]); return; }
     Products.list({ category, limit: 200 })
       .then(d => {
-        const allBrands = [...new Set((d.data?.products || []).map(p => p.Brand).filter(Boolean))].sort();
+        // FIXED: Handle double-nested array from PostgreSQL
+        let productData = d.data?.products || [];
+        if (Array.isArray(productData) && Array.isArray(productData[0])) {
+          productData = productData[0];
+        }
+        
+        // FIXED: Use lowercase 'brand' field
+        const allBrands = [...new Set(productData.map(p => p.brand || p.Brand).filter(Boolean))].sort();
         setBrands(allBrands);
       }).catch(() => {});
   }, [category]);
@@ -75,8 +86,20 @@ export default function Shop() {
         ...(rating     && { minRating: rating }),
       };
       const d = await Products.list(params);
-      setProducts(d.data?.products || []);
-      setTotal(d.data?.pagination?.total || 0);
+      
+      // FIXED: Handle double-nested array from PostgreSQL
+      let productData = d.data?.products || [];
+      if (Array.isArray(productData) && Array.isArray(productData[0])) {
+        productData = productData[0];
+      }
+      
+      console.log('Shop - Products loaded:', productData.length);
+      if (productData.length > 0) {
+        console.log('Shop - First product:', productData[0]);
+      }
+      
+      setProducts(productData);
+      setTotal(d.data?.pagination?.total || productData.length || 0);
     } catch { setProducts([]); }
     finally   { setLoading(false); }
   }, [category, qParam, featParam, sort, priceRange, minPrice, maxPrice, inStock, brand, rating, page]);
@@ -114,13 +137,18 @@ export default function Shop() {
             <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: '.08em', textTransform: 'uppercase', color: 'var(--muted)', marginBottom: 10 }}>Category</div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
               <button onClick={() => navigate('/shop')} style={{ textAlign: 'left', padding: '6px 10px', borderRadius: 6, fontSize: 13, background: !category ? 'var(--gold-l)' : 'transparent', color: !category ? 'var(--amber)' : 'var(--sub)', border: 'none', cursor: 'pointer', fontWeight: !category ? 600 : 400 }}>All Categories</button>
-              {categories.map(c => (
-                <button key={c.CategoryID} onClick={() => navigate(`/shop/${encodeURIComponent(c.CategoryName)}`)}
-                  style={{ textAlign: 'left', padding: '6px 10px', borderRadius: 6, fontSize: 13, background: category === c.CategoryName ? 'var(--gold-l)' : 'transparent', color: category === c.CategoryName ? 'var(--amber)' : 'var(--sub)', border: 'none', cursor: 'pointer', fontWeight: category === c.CategoryName ? 600 : 400, transition: 'background .1s' }}
-                  onMouseEnter={e => { if (category !== c.CategoryName) e.currentTarget.style.background='var(--cream)'; }}
-                  onMouseLeave={e => { if (category !== c.CategoryName) e.currentTarget.style.background='transparent'; }}
-                >{c.CategoryName}</button>
-              ))}
+              {categories.map(c => {
+                // FIXED: Handle both lowercase and uppercase field names
+                const catId = c.categoryid || c.CategoryID;
+                const catName = c.categoryname || c.CategoryName;
+                return (
+                  <button key={catId} onClick={() => navigate(`/shop/${encodeURIComponent(catName)}`)}
+                    style={{ textAlign: 'left', padding: '6px 10px', borderRadius: 6, fontSize: 13, background: category === catName ? 'var(--gold-l)' : 'transparent', color: category === catName ? 'var(--amber)' : 'var(--sub)', border: 'none', cursor: 'pointer', fontWeight: category === catName ? 600 : 400, transition: 'background .1s' }}
+                    onMouseEnter={e => { if (category !== catName) e.currentTarget.style.background='var(--cream)'; }}
+                    onMouseLeave={e => { if (category !== catName) e.currentTarget.style.background='transparent'; }}
+                  >{catName}</button>
+                );
+              })}
             </div>
           </div>
 
@@ -210,7 +238,11 @@ export default function Shop() {
             </div>
           ) : (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 20 }}>
-              {products.map(p => <ProductCard key={p.ProductID} product={p}/>)}
+              {products.map(p => {
+                // FIXED: Use lowercase productid field
+                const productId = p.productid || p.ProductID;
+                return <ProductCard key={productId} product={p}/>;
+              })}
             </div>
           )}
 

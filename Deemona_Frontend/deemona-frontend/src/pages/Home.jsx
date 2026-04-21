@@ -60,18 +60,24 @@ const Home = () => {
   const loadProducts = async () => {
     try {
       const response = await Products.list();
+      console.log('RAW API Response:', response.data);
+      
       // FIXED: Handle double-nested array from PostgreSQL
       let productData = response.data.products || [];
+      console.log('Before flatten:', productData);
       
-      // Flatten if double-nested array
-      if (Array.isArray(productData[0]) && Array.isArray(productData[0][0])) {
+      // Flatten if double-nested array: [[{...}]] -> [{...}]
+      if (Array.isArray(productData) && Array.isArray(productData[0])) {
         productData = productData[0];
+        console.log('After flatten:', productData);
       }
       
       // Debug: Log first product to check data structure
       if (productData.length > 0) {
         console.log('Sample product data:', productData[0]);
         console.log('Product fields:', Object.keys(productData[0]));
+      } else {
+        console.log('NO PRODUCTS LOADED!');
       }
       
       setProducts(productData);

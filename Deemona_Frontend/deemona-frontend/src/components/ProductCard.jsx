@@ -13,7 +13,18 @@ export default function ProductCard({ product, compact = false }) {
   const [adding,     setAdding]     = useState(false);
   const [wishlisted, setWishlisted] = useState(false);
 
-  const { ProductID, Name, Price, MRP, Brand, AverageRating, ReviewsCount, StockQuantity, CategoryName, IsFeatured, ImageURLs } = product;
+  // FIXED: Handle both lowercase (PostgreSQL) and uppercase (legacy) field names
+  const ProductID = product.productid || product.ProductID;
+  const Name = product.name || product.Name;
+  const Price = Number(product.price || product.Price || 0);
+  const MRP = Number(product.mrp || product.MRP || 0);
+  const Brand = product.brand || product.Brand;
+  const AverageRating = Number(product.averagerating || product.AverageRating || 0);
+  const ReviewsCount = Number(product.reviewscount || product.ReviewsCount || 0);
+  const StockQuantity = Number(product.stockquantity || product.StockQuantity || 0);
+  const CategoryName = product.categoryname || product.CategoryName;
+  const IsFeatured = product.isfeatured || product.IsFeatured;
+  const ImageURLs = product.imageurls || product.ImageURLs;
 
   const discount = MRP > Price ? Math.round((MRP - Price) / MRP * 100) : 0;
   const inStock  = StockQuantity > 0;
@@ -40,7 +51,7 @@ export default function ProductCard({ product, compact = false }) {
     } catch {}
   };
 
-  const starStr = r => { const f = Math.round(r); return '*'.repeat(f) + '☆'.repeat(5-f); };
+  const starStr = r => { const f = Math.round(r); return '★'.repeat(f) + '☆'.repeat(5-f); };
 
   return (
     <Link to={`/product/${ProductID}`} style={{ display: 'block', textDecoration: 'none' }}>
