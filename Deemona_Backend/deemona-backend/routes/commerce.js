@@ -72,26 +72,22 @@ router.post('/cart', authenticate,
 let cartID;
 
 if (!cartRows || cartRows.length === 0) {
-  // Create new cart - PostgreSQL RETURNING syntax
-  const [newCartRows] = await pool.execute(
-    'INSERT INTO carts(customerid) VALUES(?) RETURNING cartid',
+  // Create new cart WITHOUT RETURNING - simpler approach
+  await pool.execute(
+    'INSERT INTO carts(customerid) VALUES(?)',
     [req.user.id]
   );
-  console.log('🔍 NEW CART RESULT:', JSON.stringify(newCartRows, null, 2));
-  console.log('🔍 NEW CART [0]:', newCartRows[0]);
-  cartID = newCartRows[0]?.cartid;
-  console.log('🔍 cartID:', cartID, typeof cartID);
   
-  if (!cartID) {
-    throw new Error('Failed to create cart - cartID is undefined');
-  }
+  // Then fetch the cart we just created
+  const [newCartRows] = await pool.execute(
+    'SELECT cartid FROM carts WHERE customerid=? ORDER BY createdat DESC LIMIT 1',
+    [req.user.id]
+  );
+  
+  cartID = newCartRows[0].cartid;
 } else {
-  console.log('🔍 EXISTING CART:', cartRows[0]);
   cartID = cartRows[0].cartid;
-  console.log('🔍 cartID from existing:', cartID);
 }
-
-console.log('🔍 FINAL cartID:', cartID);
 
 // Check if item already in cart
     const [existingRows] = await pool.execute(
