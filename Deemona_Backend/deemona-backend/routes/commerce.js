@@ -93,7 +93,7 @@ if (!cartRows || cartRows.length === 0) {
   console.log('🔍 CART ROWS:', JSON.stringify(cartRows, null, 2));
   console.log('🔍 CART ROWS[0]:', JSON.stringify(cartRows[0], null, 2));
   console.log('🔍 CART ROWS[0] keys:', Object.keys(cartRows[0]));
-  cartID = cartRows[0].cartid;
+  cartID = cartRows[0][0].cartid;
   console.log('✅ Using existing cart:', cartID);
 }
 
