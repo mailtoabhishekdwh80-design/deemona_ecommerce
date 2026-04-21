@@ -72,21 +72,32 @@ router.post('/cart', authenticate,
 let cartID;
 
 if (!cartRows || cartRows.length === 0) {
-  // Create new cart WITHOUT RETURNING - simpler approach
+  // Create new cart - simple approach without RETURNING
   await pool.execute(
     'INSERT INTO carts(customerid) VALUES(?)',
     [req.user.id]
   );
   
-  // Then fetch the cart we just created
+  // Get the cart we just created - use MAX to get the latest
   const [newCartRows] = await pool.execute(
-    'SELECT cartid FROM carts WHERE customerid=? ORDER BY createdat DESC LIMIT 1',
+    'SELECT MAX(cartid) as cartid FROM carts WHERE customerid=?',
     [req.user.id]
   );
   
+  if (!newCartRows || !newCartRows[0] || !newCartRows[0].cartid) {
+    throw new Error('Failed to create cart');
+  }
+  
   cartID = newCartRows[0].cartid;
+  console.log('✅ Created new cart:', cartID);
 } else {
   cartID = cartRows[0].cartid;
+  console.log('✅ Using existing cart:', cartID);
+}
+
+// Validate cartID is a number
+if (!cartID || isNaN(cartID)) {
+  throw new Error(`Invalid cartID: ${cartID}`);
 }
 
 // Check if item already in cart
