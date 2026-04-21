@@ -266,10 +266,10 @@ router.get('/orders/:id', authenticate, [param('id').isInt()], validate, wrap(as
   }
   
   ok(res, { 
-    order: orderRows[0][0][0], 
+    order: orderRows[0][0], 
     items: (items[0] && items[0][0]) ? items[0][0] : [], 
-    shipping: (shipping[0] && shipping[0][0] && shipping[0][0][0]) ? shipping[0][0][0] : null, 
-    payment: (payment[0] && payment[0][0] && payment[0][0][0]) ? payment[0][0][0] : null, 
+    shipping: (shipping[0] && shipping[0][0] && shipping[0][0].length > 0) ? shipping[0][0][0] : null, 
+    payment: (payment[0] && payment[0][0] && payment[0][0].length > 0) ? payment[0][0][0] : null, 
     history: (history[0] && history[0][0]) ? history[0][0] : [] 
   });
 }));
@@ -533,10 +533,10 @@ router.get('/admin/orders', authenticate, adminOnly, wrap(async (req,res) => {
   ok(res, { 
     orders: (rows && rows[0]) ? rows[0] : [], 
     pagination: { 
-      total: (countRows && countRows[0] && countRows[0][0]) ? countRows[0][0][0].total : 0, 
+      total: (countRows && countRows[0] && countRows[0][0]) ? countRows[0][0].total : 0, 
       page, 
       limit, 
-      pages: Math.ceil(((countRows && countRows[0] && countRows[0][0]) ? countRows[0][0][0].total : 0) / limit) 
+      pages: Math.ceil(((countRows && countRows[0] && countRows[0][0]) ? countRows[0][0].total : 0) / limit) 
     } 
   });
 }));
@@ -604,10 +604,10 @@ router.get('/shipping', authenticate, adminOnly, wrap(async (req,res) => {
   ok(res, { 
     shipping: (rows && rows[0]) ? rows[0] : [], 
     pagination: { 
-      total: (countRows && countRows[0] && countRows[0][0]) ? countRows[0][0][0].total : 0, 
+      total: (countRows && countRows[0] && countRows[0][0]) ? countRows[0][0].total : 0, 
       page, 
       limit, 
-      pages: Math.ceil(((countRows && countRows[0] && countRows[0][0]) ? countRows[0][0][0].total : 0) / limit) 
+      pages: Math.ceil(((countRows && countRows[0] && countRows[0][0]) ? countRows[0][0].total : 0) / limit) 
     } 
   });
 }));
