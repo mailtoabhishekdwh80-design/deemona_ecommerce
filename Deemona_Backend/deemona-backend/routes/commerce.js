@@ -72,13 +72,12 @@ router.post('/cart', authenticate,
 let cartID;
 
 if (!cartRows || cartRows.length === 0) {
-  // Create new cart - simple approach without RETURNING
+  // Create new cart
   await pool.execute(
     'INSERT INTO carts(customerid) VALUES(?)',
     [req.user.id]
   );
   
-  // Get the cart we just created - use MAX to get the latest
   const [newCartRows] = await pool.execute(
     'SELECT MAX(cartid) as cartid FROM carts WHERE customerid=?',
     [req.user.id]
@@ -91,11 +90,13 @@ if (!cartRows || cartRows.length === 0) {
   cartID = newCartRows[0].cartid;
   console.log('✅ Created new cart:', cartID);
 } else {
+  console.log('🔍 CART ROWS:', JSON.stringify(cartRows, null, 2));
+  console.log('🔍 CART ROWS[0]:', JSON.stringify(cartRows[0], null, 2));
+  console.log('🔍 CART ROWS[0] keys:', Object.keys(cartRows[0]));
   cartID = cartRows[0].cartid;
   console.log('✅ Using existing cart:', cartID);
 }
 
-// Validate cartID is a number
 if (!cartID || isNaN(cartID)) {
   throw new Error(`Invalid cartID: ${cartID}`);
 }
