@@ -34,15 +34,17 @@ export default function ProductCard({ product, compact = false }) {
   })();
 
   // ✅ CORRECT
-  const handleAddCart = async e => {
-   e.preventDefault();
-   if (!isAuthed) { navigate('/auth'); return; }
-   setAdding(true);
-  const productId = product.productid || product.ProductID;  // Get the ID
-   try { await addItem(productId, 1); toast(`Added to cart`, 'success'); }
-    catch (err) { toast(err?.error || 'Could not add to cart', 'error'); }
-    finally { setAdding(false); }
-  };
+ const handleAddCart = async e => {
+  e.preventDefault();
+  console.log('🔍 Product object:', product);  // ADD THIS LINE
+  console.log('🔍 ProductID value:', product.productid || product.ProductID);  // ADD THIS
+  if (!isAuthed) { navigate('/auth'); return; }
+  setAdding(true);
+  const productId = product.productid || product.ProductID;
+  try { await addItem(productId, 1); toast(`Added to cart`, 'success'); }
+  catch (err) { toast(err?.error || 'Could not add to cart', 'error'); }
+  finally { setAdding(false); }
+};
 
   const handleWishlist = async e => {
     e.preventDefault();
