@@ -201,7 +201,7 @@ router.put('/admin/discounts/:id', authenticate, adminOnly, [param('id').isInt()
   wrap(async (req,res) => {
     const { description,discountPercentage,discountAmount,minOrderValue,maxDiscountAmount,usageLimit,startDate,endDate,activeStatus,showPublicly } = req.body;
     await pool.execute(
-      'UPDATE Discounts SET Description=COALESCE(?,Description),DiscountPercentage=COALESCE(?,DiscountPercentage),DiscountAmount=COALESCE(?,DiscountAmount),MinOrderValue=COALESCE(?,MinOrderValue),MaxDiscountAmount=COALESCE(?,MaxDiscountAmount),UsageLimit=COALESCE(?,UsageLimit),StartDate=COALESCE(?,StartDate),EndDate=COALESCE(?,EndDate),ActiveStatus=COALESCE(?,ActiveStatus),ShowPublicly=COALESCE(?,ShowPublicly)'' WHERE DiscountID=?',
+      'UPDATE Discounts SET Description=COALESCE(?,Description),DiscountPercentage=COALESCE(?,DiscountPercentage),DiscountAmount=COALESCE(?,DiscountAmount),MinOrderValue=COALESCE(?,MinOrderValue),MaxDiscountAmount=COALESCE(?,MaxDiscountAmount),UsageLimit=COALESCE(?,UsageLimit),StartDate=COALESCE(?,StartDate),EndDate=COALESCE(?,EndDate),ActiveStatus=COALESCE(?,ActiveStatus),ShowPublicly=COALESCE(?,ShowPublicly) WHERE DiscountID=?',
       [description||null,discountPercentage||null,discountAmount||null,minOrderValue||null,maxDiscountAmount||null,usageLimit||null,startDate||null,endDate||null,activeStatus!=null?activeStatus:null,showPublicly!=null?showPublicly:null,toInt(req.params.id)]
     );
     ok(res, { message:'Discount updated' });
