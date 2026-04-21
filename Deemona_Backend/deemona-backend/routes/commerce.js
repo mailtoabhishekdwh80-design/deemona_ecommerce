@@ -213,11 +213,18 @@ router.get('/orders', authenticate, wrap(async (req,res) => {
   );
   
   const [rows] = await pool.execute(
-    `SELECT o.*, COUNT(oi.orderitemid) AS itemcount,
+    `SELECT o.orderid, o.customerid, o.orderdate, o.status, o.totalamount, o.paymentmethod, 
+            o.shippingaddress, o.billingaddress, o.subtotal, o.taxamount, o.shippingamount, 
+            o.discountamount, o.couponcode, o.notes, o.createdat, o.updatedat,
+            COUNT(oi.orderitemid) AS itemcount,
             (SELECT p.imageurls FROM orderitems oi2 JOIN products p ON p.productid=oi2.productid WHERE oi2.orderid=o.orderid LIMIT 1) AS firstimageurls,
             (SELECT p.name FROM orderitems oi2 JOIN products p ON p.productid=oi2.productid WHERE oi2.orderid=o.orderid LIMIT 1) AS firstproductname
      FROM orders o LEFT JOIN orderitems oi ON oi.orderid=o.orderid
-     WHERE ${where.join(' AND ')} GROUP BY o.orderid ORDER BY o.orderdate DESC LIMIT ${Number(limit)} OFFSET ${Number(offset)}`,
+     WHERE ${where.join(' AND ')} 
+     GROUP BY o.orderid, o.customerid, o.orderdate, o.status, o.totalamount, o.paymentmethod,
+              o.shippingaddress, o.billingaddress, o.subtotal, o.taxamount, o.shippingamount,
+              o.discountamount, o.couponcode, o.notes, o.createdat, o.updatedat
+     ORDER BY o.orderdate DESC LIMIT ${Number(limit)} OFFSET ${Number(offset)}`,
     params
   );
   
