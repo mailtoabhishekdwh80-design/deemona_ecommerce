@@ -33,11 +33,13 @@ export default function ProductCard({ product, compact = false }) {
     try { const arr = typeof ImageURLs === 'string' ? JSON.parse(ImageURLs) : ImageURLs; return Array.isArray(arr) && arr[0] ? arr[0] : null; } catch { return null; }
   })();
 
+  // ✅ CORRECT
   const handleAddCart = async e => {
-    e.preventDefault();
-    if (!isAuthed) { navigate('/auth'); return; }
-    setAdding(true);
-    try { await addItem(ProductID, 1); toast(`Added to cart`, 'success'); }
+   e.preventDefault();
+   if (!isAuthed) { navigate('/auth'); return; }
+   setAdding(true);
+  const productId = product.productid || product.ProductID;  // Get the ID
+   try { await addItem(productId, 1); toast(`Added to cart`, 'success'); }
     catch (err) { toast(err?.error || 'Could not add to cart', 'error'); }
     finally { setAdding(false); }
   };
