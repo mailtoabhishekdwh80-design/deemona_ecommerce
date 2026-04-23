@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useToast } from '../context/ToastContext.jsx';
 import { Link, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import './Orders.css';
@@ -11,6 +12,7 @@ const Orders = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const navigate = useNavigate();
+  const { add: toast } = useToast();
 
   useEffect(() => {
     loadOrders();
@@ -193,6 +195,7 @@ const OrderCard = ({ order }) => {
   const [showShipTo, setShowShipTo] = useState(false);
   const [showInvoice, setShowInvoice] = useState(false);
   const navigate = useNavigate();
+  const { add: toast } = useToast();
 
   const handleViewDetails = (orderId) => {
     navigate(`/orders/${orderId}`);
@@ -213,14 +216,19 @@ const OrderCard = ({ order }) => {
       
       await axios.patch(
         `${API_URL}/orders/${orderId}/cancel`,
-        {},
+        { reason: 'Customer request' },
         {
           headers: { 'Authorization': `Bearer ${token}` }
         }
       );
 
-      alert('Order cancelled successfully');
-      window.location.reload();
+      // Update state - mark order as cancelled without page reload
+      setOrders(prev => prev.map(o =>
+        o.orderId === orderId
+          ? { ...o, status: 'cancelled' }
+          : o
+      ));
+      toast('Order cancelled successfully', 'success');
     } catch (error) {
       alert('Failed to cancel order. Please try again.');
     }
