@@ -207,33 +207,18 @@ const OrderCard = ({ order }) => {
   };
 
   const handleCancelOrder = async (orderId) => {
-    if (!window.confirm('Are you sure you want to cancel this order?')) {
-      return;
-    }
-
+    if (!window.confirm('Are you sure you want to cancel this order?')) return;
     try {
-      const token = localStorage.getItem('access_token');
-      const API_URL = import.meta.env.VITE_API_URL || 'https://deemona-api.onrender.com/api';
-      
-      await axios.patch(
-        `${API_URL}/orders/${orderId}/cancel`,
-        { reason: 'Customer request' },
-        {
-          headers: { 'Authorization': `Bearer ${token}` }
-        }
-      );
-
-      // Update state - mark order as cancelled without page reload
+      await OrdersAPI.cancel(orderId);
       setOrders(prev => prev.map(o =>
-        o.orderId === orderId
-          ? { ...o, status: 'cancelled' }
-          : o
+        o.orderId === orderId ? { ...o, status: 'cancelled' } : o
       ));
       toast('Order cancelled successfully', 'success');
     } catch (error) {
-      alert('Failed to cancel order. Please try again.');
+      toast('Failed to cancel order. Please try again.', 'error');
     }
   };
+
 
   const handleWriteReview = (orderId) => {
     navigate(`/orders/${orderId}?action=review`);
