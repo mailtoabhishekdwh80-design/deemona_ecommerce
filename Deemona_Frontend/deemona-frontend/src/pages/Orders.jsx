@@ -27,7 +27,7 @@ const Orders = () => {
         return;
       }
 
-      const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:3000/api';
+      const API_URL = import.meta.env.VITE_API_URL || 'https://deemona-api.onrender.com/api';
       const response = await axios.get(`${API_URL}/orders`, {
         headers: {
           'Authorization': `Bearer ${token}`
@@ -202,7 +202,7 @@ const OrderCard = ({ order }) => {
 
     try {
       const token = localStorage.getItem('access_token');
-      const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:3000/api';
+      const API_URL = import.meta.env.VITE_API_URL || 'https://deemona-api.onrender.com/api';
       
       await axios.post(
         `${API_URL}/orders/${orderId}/cancel`,
