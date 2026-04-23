@@ -277,7 +277,7 @@ const OrderCard = ({ order }) => {
             {showInvoice && (
               <div className="dropdown-menu invoice-menu">
                 <a 
-                  href={`${process.env.REACT_APP_API_URL}/orders/${order.orderId}/invoice`}
+                  href={`${import.meta.env.VITE_API_URL}/orders/${order.orderId}/invoice`}
                   className="dropdown-item"
                   download
                 >
