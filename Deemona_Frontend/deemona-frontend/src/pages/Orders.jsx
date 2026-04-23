@@ -211,7 +211,7 @@ const OrderCard = ({ order }) => {
       const token = localStorage.getItem('access_token');
       const API_URL = import.meta.env.VITE_API_URL || 'https://deemona-api.onrender.com/api';
       
-      await axios.post(
+      await axios.patch(
         `${API_URL}/orders/${orderId}/cancel`,
         {},
         {
