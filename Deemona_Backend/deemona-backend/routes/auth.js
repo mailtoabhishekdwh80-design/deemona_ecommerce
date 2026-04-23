@@ -296,10 +296,11 @@ router.post('/admin/login',
   [body('email').isEmail().normalizeEmail(), body('password').notEmpty()], validate,
   wrap(async (req,res) => {
     const { email, password, totpCode } = req.body;
-    const [rows] = await pool.execute(
+    const [adminRows] = await pool.execute(
       'SELECT AdminID,FirstName,LastName,Email,PasswordHash,Role,IsActive,FailedAttempts,LockedUntil FROM AdminUsers WHERE Email=?',
       [email]
     );
+    const rows = Array.isArray(adminRows[0]) ? adminRows[0] : adminRows;
     if (!rows.length) return fail(res, 'Invalid credentials', 401);
     const a = rows[0];
     const isActive = a.isactive !== undefined ? a.isactive : a.IsActive;
