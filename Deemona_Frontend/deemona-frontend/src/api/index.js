@@ -51,8 +51,8 @@ api.interceptors.response.use(
       } catch {
         queue.forEach(p => p.rej(new Error('session expired')));
         queue = [];
-        localStorage.clear();
-        window.location.href = '/auth';
+        isRefreshing = false;
+        return Promise.reject(err.response?.data || err);
       } finally {
         isRefreshing = false;
       }

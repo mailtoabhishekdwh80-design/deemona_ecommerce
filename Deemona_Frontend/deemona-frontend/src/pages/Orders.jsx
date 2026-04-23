@@ -215,7 +215,16 @@ const OrderCard = ({ order }) => {
       ));
       toast('Order cancelled successfully', 'success');
     } catch (error) {
-      toast('Failed to cancel order. Please try again.', 'error');
+      const msg = error?.error || error?.message || '';
+      if (msg.includes('cannot be cancelled') || msg.includes('cannot cancel')) {
+        // Already cancelled - just update UI
+        setOrders(prev => prev.map(o =>
+          o.orderId === orderId ? { ...o, status: 'cancelled' } : o
+        ));
+        toast('Order has been cancelled', 'success');
+      } else {
+        toast(msg || 'Failed to cancel order', 'error');
+      }
     }
   };
 
