@@ -130,7 +130,7 @@ const Orders = () => {
           const canCancel   = ['pending','confirmed'].includes(order.status);
           const isDelivered = order.status === 'delivered';
           const isShipped   = order.status === 'shipped';
-          const isActive    = ['pending','confirmed','processing','shipped'].includes(order.status);
+          const isActive    = ['pending','confirmed','processing'].includes(order.status);
 
           return (
             <div key={order.orderId} className="op-card">
@@ -177,7 +177,7 @@ const Orders = () => {
                 </div>
 
                 <div className="op-ac">
-                  {(isShipped || isDelivered) && (
+                  {!['cancelled'].includes(order.status) && (
                     <button className="op-bp" onClick={() => navigate('/orders/' + order.orderId)}>Track package</button>
                   )}
                   {canCancel && (
