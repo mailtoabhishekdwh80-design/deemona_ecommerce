@@ -202,6 +202,7 @@ const Orders = () => {
 
                 <div className="op-st">
                   <p className="op-stxt" style={{ color:scol }}>{stxt}</p>
+                  {isDelivered && <p style={{ fontSize:13, color:'#565959', margin:'2px 0 8px' }}>Package was handed to resident</p>}
                 </div>
 
                 <div className="op-ir">
@@ -218,7 +219,7 @@ const Orders = () => {
                   <div className="op-ac">
                     {isShipped && <button className="op-bp" onClick={() => navigate(\`/orders/\${order.orderId}\`)}>Track package</button>}
                     {canCancel  && <button className="op-bs" onClick={() => handleCancel(order.orderId)}>Request cancellation</button>}
-                    {isDelivered && <>
+                    {(isDelivered || order.status === 'delivered') && <>
                       <button className="op-bs" onClick={() => navigate(\`/orders/\${order.orderId}\`)}>Return or replace items</button>
                       <button className="op-bs">Write a product review</button>
                       <button className="op-bs">Leave seller feedback</button>
