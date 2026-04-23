@@ -499,7 +499,6 @@ router.patch('/orders/:id/cancel', authenticate, [param('id').isInt()], validate
     ok(res, { message: 'Order cancelled and stock restored' });
   })
 );
-);
 
 router.get('/admin/orders', authenticate, adminOnly, wrap(async (req,res) => {
   const { page, limit, offset } = paginate(req.query);
