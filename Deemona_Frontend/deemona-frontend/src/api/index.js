@@ -28,7 +28,7 @@ api.interceptors.response.use(
     const status   = err.response?.status;
     const msg      = err.response?.data?.error || '';
 
-    if (status === 401 && msg.includes('expired') && !original._retry) {
+    if (status === 401 && !original._retry) {
       original._retry = true;
 
       if (isRefreshing) {
