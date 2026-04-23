@@ -34,19 +34,19 @@ const Orders = () => {
         }
       });
 
-      const formattedOrders = response.data.orders.map(order => ({
-        orderId: order.order_id,
-        orderDate: new Date(order.order_date).toLocaleDateString('en-IN', {
+      const formattedOrders = (response.data.data?.orders || response.data.orders || []).map(order => ({
+        orderId: order.orderid || order.order_id || order.OrderID,
+        orderDate: new Date(order.orderdate || order.order_date || order.OrderDate).toLocaleDateString('en-IN', {
           day: 'numeric',
           month: 'long',
           year: 'numeric'
         }),
-        total: parseFloat(order.total_amount),
+        total: parseFloat(order.totalamount || order.total_amount || order.TotalAmount || 0),
         currency: '₹',
-        shipTo: order.customer_name || 'Customer',
-        status: getOrderStatus(order.order_status),
-        deliveryDate: order.delivery_date ? 
-          new Date(order.delivery_date).toLocaleDateString('en-IN', {
+        shipTo: order.customername || order.customer_name || 'Customer',
+        status: getOrderStatus(order.status || order.order_status || order.Status),
+        deliveryDate: (order.estimateddeliverydate || order.delivery_date) ? 
+          new Date(order.estimateddeliverydate || order.delivery_date).toLocaleDateString('en-IN', {
             day: 'numeric',
             month: 'long'
           }) : null,
