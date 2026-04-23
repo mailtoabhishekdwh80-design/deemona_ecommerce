@@ -1,9 +1,7 @@
-import React, { useState, useEffect } from 'react';
+﻿import React, { useState, useEffect } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { Orders as OrdersAPI } from '../api/index.js';
 import { useToast } from '../context/ToastContext.jsx';
-import { Link, useNavigate } from 'react-router-dom';
-import axios from 'axios';
-import './Orders.css';
 
 const Orders = () => {
   const [activeTab, setActiveTab] = useState('orders');
@@ -15,212 +13,43 @@ const Orders = () => {
   const navigate = useNavigate();
   const { add: toast } = useToast();
 
-  useEffect(() => {
-    loadOrders();
-  }, []);
+  useEffect(() => { loadOrders(); }, []);
 
   const loadOrders = async () => {
     setLoading(true);
     setError(null);
-    
     try {
-      const token = localStorage.getItem('access_token');      
-      if (!token) {
-        navigate('/auth');
-        return;
-      }
-
-      const API_URL = import.meta.env.VITE_API_URL || 'https://deemona-api.onrender.com/api';
-      const response = await axios.get(`${API_URL}/orders`, {
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
-      });
-
-      const formattedOrders = (response.data.data?.orders || response.data.orders || []).map(order => ({
-        orderId: order.orderid || order.order_id || order.OrderID,
-        orderDate: new Date(order.orderdate || order.order_date || order.OrderDate).toLocaleDateString('en-IN', {
-          day: 'numeric',
-          month: 'long',
-          year: 'numeric'
-        }),
-        total: parseFloat(order.totalamount || order.total_amount || order.TotalAmount || 0),
-        currency: '₹',
-        shipTo: order.customername || order.customer_name || 'Customer',
-        status: getOrderStatus(order.status || order.order_status || order.Status),
-        deliveryDate: (order.estimateddeliverydate || order.delivery_date) ? 
-          new Date(order.estimateddeliverydate || order.delivery_date).toLocaleDateString('en-IN', {
-            day: 'numeric',
-            month: 'long'
-          }) : null,
-        deliveryNote: order.delivery_note,
-        trackingAvailable: order.order_status !== 'pending',
-        itemCount: parseInt(order.itemcount || order.item_count || 0),
-        productName: order.firstproductname || order.product_name || 'Order Items',
-        productImage: (() => {
-          try {
-            const imgs = JSON.parse(order.firstimageurls || '[]');
-            return Array.isArray(imgs) ? imgs[0] : imgs;
-          } catch { return null; }
-        })()
+      const res = await OrdersAPI.list();
+      const raw = res?.data?.orders || res?.orders || [];
+      const formatted = raw.map(order => ({
+        orderId: order.orderid,
+        orderDate: new Date(order.orderdate).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }),
+        total: parseFloat(order.totalamount || 0),
+        shipTo: order.customername || 'Customer',
+        status: order.status?.toLowerCase() || 'pending',
+        itemCount: parseInt(order.itemcount || 0),
+        productName: order.firstproductname || 'Order Items',
+        productImage: (() => { try { const a = JSON.parse(order.firstimageurls || '[]'); return Array.isArray(a) ? a[0] : null; } catch { return null; } })(),
+        estimatedDelivery: order.estimateddeliverydate,
       }));
-
-      setOrders(formattedOrders);
-      setLoading(false);
-
+      setOrders(formatted);
     } catch (err) {
-      console.error('Failed to load orders:', err);
-      setError('Failed to load orders. Please try again.');
+      setError('Failed to load orders.');
+    } finally {
       setLoading(false);
     }
   };
 
-  const getOrderStatus = (status) => {
-    const statusMap = {
-      'pending': 'processing',
-      'processing': 'arriving',
-      'shipped': 'arriving',
-      'delivered': 'delivered',
-      'cancelled': 'cancelled'
-    };
-    return statusMap[status] || status;
-  };
-
-  const filteredOrders = orders.filter(order => {
-    if (activeTab === 'not-shipped') {
-      return order.status === 'arriving' || order.status === 'processing';
-    }
-    if (activeTab === 'buy-again') {
-      return false;
-    }
-    if (searchQuery) {
-      const query = searchQuery.toLowerCase();
-      return order.orderId.toString().toLowerCase().includes(query);
-    }
-    return true;
-  });
-
-  const handleSearch = () => {
-    // Search is applied in real-time through filteredOrders
-  };
-
-  return (
-    <div className="orders-page">
-      <div className="breadcrumb">
-        <Link to="/profile">Your Account</Link>
-        <span className="separator">›</span>
-        <span className="current">Your Orders</span>
-      </div>
-
-      <div className="orders-header">
-        <h1>Your Orders</h1>
-        <div className="search-section">
-          <div className="search-box">
-            <input
-              type="text"
-              placeholder="Search all orders"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              onKeyPress={(e) => e.key === 'Enter' && handleSearch()}
-            />
-          </div>
-          <button className="search-btn" onClick={handleSearch}>
-            Search Orders
-          </button>
-        </div>
-      </div>
-
-      <div className="tabs">
-        <button
-          className={`tab ${activeTab === 'orders' ? 'active' : ''}`}
-          onClick={() => setActiveTab('orders')}
-        >
-          Orders
-        </button>
-        <button
-          className={`tab ${activeTab === 'buy-again' ? 'active' : ''}`}
-          onClick={() => setActiveTab('buy-again')}
-        >
-          Buy Again
-        </button>
-        <button
-          className={`tab ${activeTab === 'not-shipped' ? 'active' : ''}`}
-          onClick={() => setActiveTab('not-shipped')}
-        >
-          Not Yet Shipped
-        </button>
-      </div>
-
-      <div className="filter-section">
-        <span className="order-count">
-          {filteredOrders.length} orders placed in
-        </span>
-        <select
-          className="time-filter"
-          value={timeFilter}
-          onChange={(e) => setTimeFilter(e.target.value)}
-        >
-          <option value="past 30 days">past 30 days</option>
-          <option value="past 3 months">past 3 months</option>
-          <option value="past 6 months">past 6 months</option>
-          <option value="2026">2026</option>
-          <option value="2025">2025</option>
-          <option value="2024">2024</option>
-        </select>
-      </div>
-
-      <div className="orders-list">
-        {loading ? (
-          <div className="loading">Loading your orders...</div>
-        ) : error ? (
-          <div className="error-message">
-            <p>{error}</p>
-            <button onClick={loadOrders} className="retry-btn">Retry</button>
-          </div>
-        ) : filteredOrders.length === 0 ? (
-          <div className="no-orders">
-            <p>No orders found</p>
-            <Link to="/shop" className="shop-link">Start Shopping</Link>
-          </div>
-        ) : (
-          filteredOrders.map((order) => (
-            <OrderCard key={order.orderId} order={order} />
-          ))
-        )}
-      </div>
-    </div>
-  );
-};
-
-const OrderCard = ({ order }) => {
-  const [showShipTo, setShowShipTo] = useState(false);
-  const [showInvoice, setShowInvoice] = useState(false);
-  const navigate = useNavigate();
-  const { add: toast } = useToast();
-
-  const handleViewDetails = (orderId) => {
-    navigate(`/orders/${orderId}`);
-  };
-
-  const handleTrackPackage = (orderId) => {
-    navigate(`/orders/${orderId}?tab=tracking`);
-  };
-
-  const handleCancelOrder = async (orderId) => {
+  const handleCancel = async (orderId) => {
     if (!window.confirm('Are you sure you want to cancel this order?')) return;
     try {
       await OrdersAPI.cancel(orderId);
-      setOrders(prev => prev.map(o =>
-        o.orderId === orderId ? { ...o, status: 'cancelled' } : o
-      ));
+      setOrders(prev => prev.map(o => o.orderId === orderId ? { ...o, status: 'cancelled' } : o));
       toast('Order cancelled successfully', 'success');
-    } catch (error) {
-      const msg = error?.error || error?.message || '';
-      if (msg.includes('cannot be cancelled') || msg.includes('cannot cancel')) {
-        // Already cancelled - just update UI
-        setOrders(prev => prev.map(o =>
-          o.orderId === orderId ? { ...o, status: 'cancelled' } : o
-        ));
+    } catch (err) {
+      const msg = err?.error || err?.message || '';
+      if (msg.includes('cannot')) {
+        setOrders(prev => prev.map(o => o.orderId === orderId ? { ...o, status: 'cancelled' } : o));
         toast('Order has been cancelled', 'success');
       } else {
         toast(msg || 'Failed to cancel order', 'error');
@@ -228,155 +57,206 @@ const OrderCard = ({ order }) => {
     }
   };
 
+  const filteredOrders = orders.filter(order => {
+    if (activeTab === 'not-shipped') return ['pending','confirmed','processing'].includes(order.status);
+    if (activeTab === 'buy-again') return order.status === 'delivered';
+    const q = searchQuery.toLowerCase();
+    if (!q) return true;
+    return order.productName?.toLowerCase().includes(q) || String(order.orderId).includes(q);
+  });
 
-  const handleWriteReview = (orderId) => {
-    navigate(`/orders/${orderId}?action=review`);
+  const statusLabel = (status, estimatedDelivery) => {
+    const date = estimatedDelivery ? new Date(estimatedDelivery).toLocaleDateString('en-IN', { day: 'numeric', month: 'long' }) : null;
+    switch(status) {
+      case 'delivered': return { text: 'Delivered', color: '#0F1111' };
+      case 'shipped': return { text: date ? `Arriving ${date}` : 'Out for Delivery', color: '#007600' };
+      case 'processing': return { text: date ? `Arriving ${date}` : 'Processing', color: '#007600' };
+      case 'confirmed': return { text: 'Order Confirmed', color: '#007600' };
+      case 'cancelled': return { text: 'Cancelled', color: '#B12704' };
+      default: return { text: date ? `Arriving ${date}` : 'Order Received', color: '#007600' };
+    }
   };
 
-  const handleReturnItems = (orderId) => {
-    navigate(`/orders/${orderId}?action=return`);
+  const S = {
+    page: { maxWidth: 1100, margin: '0 auto', padding: '20px 16px', fontFamily: 'Arial, sans-serif', fontSize: 14, color: '#0F1111' },
+    breadcrumb: { fontSize: 12, color: '#565959', marginBottom: 14 },
+    bLink: { color: '#007185', textDecoration: 'none', cursor: 'pointer' },
+    h1: { fontSize: 28, fontWeight: 400, margin: '0 0 20px' },
+    header: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20, flexWrap: 'wrap', gap: 12 },
+    searchWrap: { display: 'flex', gap: 8 },
+    searchInput: { width: 320, height: 39, padding: '7px 12px', border: '1px solid #888', borderRadius: 4, fontSize: 14, outline: 'none' },
+    searchBtn: { height: 39, padding: '0 20px', background: '#0F1111', color: '#fff', border: 'none', borderRadius: 4, fontSize: 14, cursor: 'pointer' },
+    tabs: { display: 'flex', borderBottom: '1px solid #D5D9D9', marginBottom: 16 },
+    tab: (active) => ({ padding: '12px 20px', background: 'none', border: 'none', fontSize: 14, fontWeight: active ? 700 : 400, color: active ? '#C7511F' : '#0F1111', cursor: 'pointer', borderBottom: active ? '3px solid #C7511F' : '3px solid transparent', marginBottom: -1 }),
+    filterRow: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 20 },
+    select: { padding: '6px 28px 6px 12px', border: '1px solid #D5D9D9', borderRadius: 8, background: '#F0F2F2', fontSize: 14, cursor: 'pointer' },
+    orderCard: { border: '1px solid #D5D9D9', borderRadius: 8, overflow: 'hidden', background: '#fff', marginBottom: 20 },
+    orderHeader: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', padding: '14px 18px', background: '#F0F2F2', borderBottom: '1px solid #D5D9D9' },
+    infoGroup: { display: 'flex', gap: 36, flexWrap: 'wrap' },
+    label: { fontSize: 11, color: '#565959', textTransform: 'uppercase', letterSpacing: '0.3px', fontWeight: 700, marginBottom: 2 },
+    value: { fontSize: 13, color: '#0F1111' },
+    orderNumSection: { textAlign: 'right' },
+    orderNum: { fontSize: 12, color: '#565959', marginBottom: 4 },
+    headerLinks: { display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 },
+    hLink: { color: '#007185', textDecoration: 'none', cursor: 'pointer', background: 'none', border: 'none', fontSize: 13, padding: 0 },
+    sep: { color: '#DDD' },
+    statusRow: { padding: '16px 18px 0' },
+    statusText: (color) => ({ fontSize: 18, fontWeight: 700, color, margin: 0 }),
+    itemRow: { display: 'flex', justifyContent: 'space-between', padding: '16px 18px', borderTop: '1px solid #E7E7E7', alignItems: 'flex-start' },
+    itemLeft: { display: 'flex', gap: 16, flex: 1, maxWidth: '65%' },
+    itemImg: { width: 130, height: 130, objectFit: 'contain', border: '1px solid #E7E7E7', borderRadius: 4, background: '#fff', flexShrink: 0 },
+    imgPlaceholder: { width: 130, height: 130, background: '#f5f5f5', border: '1px solid #E7E7E7', borderRadius: 4, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 36, flexShrink: 0 },
+    productName: { fontSize: 14, lineHeight: 1.5, color: '#007185', textDecoration: 'none', display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' },
+    actionsCol: { display: 'flex', flexDirection: 'column', gap: 8, minWidth: 220 },
+    btnPrimary: { width: '100%', height: 31, padding: '0 12px', borderRadius: 8, fontSize: 13, cursor: 'pointer', background: '#FFD814', border: '1px solid #FCD200', color: '#0F1111' },
+    btnSecondary: { width: '100%', height: 31, padding: '0 12px', borderRadius: 8, fontSize: 13, cursor: 'pointer', background: '#fff', border: '1px solid #D5D9D9', color: '#0F1111' },
+    empty: { textAlign: 'center', padding: 60, color: '#565959' },
   };
+
+  if (loading) return <div style={{ ...S.page, textAlign: 'center', padding: 60 }}>Loading your orders…</div>;
 
   return (
-    <div className="order-card">
-      <div className="order-header">
-        <div className="order-info-group">
-          <div className="info-block">
-            <div className="label">ORDER PLACED</div>
-            <div className="value">{order.orderDate}</div>
-          </div>
-          <div className="info-block">
-            <div className="label">TOTAL</div>
-            <div className="value">
-              {order.currency}{order.total.toFixed(2)}
-            </div>
-          </div>
-          <div className="info-block ship-to">
-            <div className="label">SHIP TO</div>
-            <div 
-              className="value dropdown-trigger" 
-              onClick={() => setShowShipTo(!showShipTo)}
-            >
-              {order.shipTo} <span className="dropdown-arrow">▼</span>
-            </div>
-            {showShipTo && (
-              <div className="dropdown-menu">
-                <div className="dropdown-item">{order.shipTo}</div>
-              </div>
-            )}
-          </div>
-        </div>
-        <div className="order-number-section">
-          <div className="order-number">
-            ORDER # {order.orderId}
-          </div>
-          <div className="order-actions-header">
-            <span 
-              className="link" 
-              onClick={() => handleViewDetails(order.orderId)}
-            >
-              View order details
-            </span>
-            <span className="separator">|</span>
-            <span 
-              className="link dropdown-trigger" 
-              onClick={() => setShowInvoice(!showInvoice)}
-            >
-              Invoice <span className="dropdown-arrow">▼</span>
-            </span>
-            {showInvoice && (
-              <div className="dropdown-menu invoice-menu">
-                <a 
-                  href={`${import.meta.env.VITE_API_URL}/orders/${order.orderId}/invoice`}
-                  className="dropdown-item"
-                  download
-                >
-                  Download Invoice
-                </a>
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
+    <div style={{ background: '#fff', minHeight: '100vh' }}>
+      <div style={S.page}>
 
-      <div className="delivery-status">
-        {order.status === 'arriving' || order.status === 'processing' ? (
-          <h3 className="status-arriving">
-            {order.deliveryDate ? `Arriving ${order.deliveryDate}` : 'Processing'}
-          </h3>
-        ) : order.status === 'delivered' ? (
-          <>
-            <h3 className="status-delivered">
-              Delivered {order.deliveryDate}
-            </h3>
-            {order.deliveryNote && (
-              <p className="delivery-note">{order.deliveryNote}</p>
-            )}
-          </>
+        {/* Breadcrumb */}
+        <div style={S.breadcrumb}>
+          <span style={S.bLink} onClick={() => navigate('/')}>Your Account</span>
+          {' › '}
+          <span style={{ color: '#C7511F' }}>Your Orders</span>
+        </div>
+
+        {/* Header */}
+        <div style={S.header}>
+          <h1 style={S.h1}>Your Orders</h1>
+          <div style={S.searchWrap}>
+            <input style={S.searchInput} placeholder="Search all orders" value={searchQuery}
+              onChange={e => setSearchQuery(e.target.value)}
+              onKeyDown={e => e.key === 'Enter' && setSearchQuery(e.target.value)} />
+            <button style={S.searchBtn}>Search Orders</button>
+          </div>
+        </div>
+
+        {/* Tabs */}
+        <div style={S.tabs}>
+          {[['orders','Orders'],['buy-again','Buy Again'],['not-shipped','Not Yet Shipped']].map(([val, label]) => (
+            <button key={val} style={S.tab(activeTab === val)} onClick={() => setActiveTab(val)}>{label}</button>
+          ))}
+        </div>
+
+        {/* Filter */}
+        <div style={S.filterRow}>
+          <strong>{filteredOrders.length} order{filteredOrders.length !== 1 ? 's' : ''} placed in</strong>
+          <select style={S.select} value={timeFilter} onChange={e => setTimeFilter(e.target.value)}>
+            {['past 30 days','past 3 months','past 6 months','2026','2025','2024'].map(v => (
+              <option key={v} value={v}>{v}</option>
+            ))}
+          </select>
+        </div>
+
+        {/* Error */}
+        {error && <div style={{ color: '#B12704', marginBottom: 16 }}>{error}</div>}
+
+        {/* Orders */}
+        {filteredOrders.length === 0 ? (
+          <div style={S.empty}>
+            <p style={{ fontSize: 18, marginBottom: 8 }}>No orders found</p>
+            <p>Looks like you haven't placed any orders yet.</p>
+            <button style={{ ...S.btnPrimary, width: 'auto', padding: '8px 20px', marginTop: 16, height: 'auto' }} onClick={() => navigate('/shop')}>
+              Continue Shopping
+            </button>
+          </div>
         ) : (
-          <h3 className="status-other">{order.status}</h3>
-        )}
-      </div>
+          filteredOrders.map(order => {
+            const { text: statusText, color: statusColor } = statusLabel(order.status, order.estimatedDelivery);
+            const canCancel = ['pending','confirmed'].includes(order.status);
+            const isDelivered = order.status === 'delivered';
+            const isShipped = order.status === 'shipped';
 
-      <div className="order-summary" style={{ display: 'flex', alignItems: 'center', gap: 16, padding: '12px 0' }}>
-        {order.productImage && (
-          <img
-            src={order.productImage}
-            alt={order.productName}
-            style={{ width: 130, height: 130, objectFit: 'cover', borderRadius: 8, border: '1px solid #ddd', flexShrink: 0 }}
-            onError={e => e.target.style.display='none'}
-          />
-        )}
-        <div>
-          <p style={{ fontSize: 15, fontWeight: 600, color: '#0F1111', margin: '0 0 6px' }}>{order.productName}</p>
-          <p className="item-count" style={{ margin: 0 }}>
-            {order.itemCount} {order.itemCount === 1 ? 'item' : 'items'}
-          </p>
-        </div>
-      </div>
+            return (
+              <div key={order.orderId} style={S.orderCard}>
+                {/* Order Header */}
+                <div style={S.orderHeader}>
+                  <div style={S.infoGroup}>
+                    <div>
+                      <div style={S.label}>ORDER PLACED</div>
+                      <div style={S.value}>{order.orderDate}</div>
+                    </div>
+                    <div>
+                      <div style={S.label}>TOTAL</div>
+                      <div style={S.value}>₹{order.total.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</div>
+                    </div>
+                    <div>
+                      <div style={S.label}>SHIP TO</div>
+                      <div style={{ ...S.value, color: '#007185', cursor: 'pointer' }}>{order.shipTo} ▼</div>
+                    </div>
+                  </div>
+                  <div style={S.orderNumSection}>
+                    <div style={S.orderNum}>ORDER # {order.orderId}</div>
+                    <div style={S.headerLinks}>
+                      <button style={S.hLink} onClick={() => navigate(`/orders/${order.orderId}`)}>View order details</button>
+                      <span style={S.sep}>|</span>
+                      <button style={S.hLink}>Invoice ▼</button>
+                    </div>
+                  </div>
+                </div>
 
-      <div className="order-actions">
-        {order.trackingAvailable && (
-          <button 
-            className="action-btn primary"
-            onClick={() => handleTrackPackage(order.orderId)}
-          >
-            Track package
-          </button>
+                {/* Status */}
+                <div style={S.statusRow}>
+                  <p style={S.statusText(statusColor)}>{statusText}</p>
+                </div>
+
+                {/* Item */}
+                <div style={S.itemRow}>
+                  <div style={S.itemLeft}>
+                    {order.productImage ? (
+                      <img src={order.productImage} alt={order.productName} style={S.itemImg}
+                        onError={e => e.target.style.display='none'} />
+                    ) : (
+                      <div style={S.imgPlaceholder}>📦</div>
+                    )}
+                    <div>
+                      <Link to={`/orders/${order.orderId}`} style={S.productName}>
+                        {order.productName}
+                      </Link>
+                      <p style={{ fontSize: 12, color: '#565959', marginTop: 6 }}>
+                        {order.itemCount} {order.itemCount === 1 ? 'item' : 'items'}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Action Buttons */}
+                  <div style={S.actionsCol}>
+                    {(isShipped || isDelivered) && (
+                      <button style={S.btnPrimary} onClick={() => navigate(`/orders/${order.orderId}`)}>
+                        Track package
+                      </button>
+                    )}
+                    {canCancel && (
+                      <button style={S.btnSecondary} onClick={() => handleCancel(order.orderId)}>
+                        Request cancellation
+                      </button>
+                    )}
+                    {isDelivered && (
+                      <button style={S.btnSecondary} onClick={() => navigate(`/orders/${order.orderId}`)}>
+                        Return or replace items
+                      </button>
+                    )}
+                    <button style={S.btnSecondary} onClick={() => navigate(`/orders/${order.orderId}`)}>
+                      View order details
+                    </button>
+                    {isDelivered && (
+                      <button style={S.btnSecondary}>
+                        Write a product review
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })
         )}
-        
-        {(order.status === 'arriving' || order.status === 'processing') && (
-          <button 
-            className="action-btn secondary"
-            onClick={() => handleCancelOrder(order.orderId)}
-          >
-            Request cancellation
-          </button>
-        )}
-        
-        <button 
-          className="action-btn secondary"
-          onClick={() => handleViewDetails(order.orderId)}
-        >
-          View order details
-        </button>
-        
-        {order.status === 'delivered' && (
-          <>
-            <button 
-              className="action-btn secondary"
-              onClick={() => handleWriteReview(order.orderId)}
-            >
-              Write a product review
-            </button>
-            <button 
-              className="action-btn secondary"
-              onClick={() => handleReturnItems(order.orderId)}
-            >
-              Return or replace items
-            </button>
-          </>
-        )}
+
       </div>
     </div>
   );
