@@ -37,7 +37,7 @@ router.get('/categories/:id', [param('id').isInt()], validate, wrap(async (req,r
 router.get('/categories/:id/products', [param('id').isInt()], validate, wrap(async (req,res) => {
   const { page, limit, offset } = paginate(req.query);
   const { sort='relevance' } = req.query;
-  const sortMap = { price_asc:'p.Price ASC', price_desc:'p.Price DESC', rating:'p.AverageRating DESC', newest:'p.CreatedAt DESC' };
+  const sortMap = { price_asc:'p.price ASC', price_desc:'p.price DESC', rating:'p.averagerating DESC', newest:'p.createdatAt DESC' };
   const orderBy = sortMap[sort] || 'p.IsFeatured DESC, p.ViewsCount DESC';
   const [[countRow]] = await pool.execute('SELECT COUNT(*) AS total FROM Products p WHERE p.CategoryID=? AND p.IsActive=true', [toInt(req.params.id)]);
   const [rows] = await pool.execute(
@@ -46,7 +46,10 @@ router.get('/categories/:id/products', [param('id').isInt()], validate, wrap(asy
      FROM Products p WHERE p.CategoryID=? AND p.IsActive=true ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
     
   );
-  ok(res, { products:rows, pagination:{ total:countRow.total, page, limit, pages:Math.ceil(countRow.total/limit) } });
+  const countRow = Array.isArray(countRows[0]) ? countRows[0][0] : countRows[0];
+  const total = parseInt(countRow?.total || 0);
+  const actualRows = Array.isArray(rows[0]) ? rows[0] : rows;
+  ok(res, { products:actualRows, pagination:{ total, page, limit, pages:Math.ceil(total/limit) } });
 }));
 
 router.post('/categories', authenticate, adminOnly,
@@ -87,33 +90,36 @@ router.delete('/categories/:id', authenticate, adminOnly, [param('id').isInt()],
 router.get('/products', wrap(async (req,res) => {
   const { page, limit, offset } = paginate(req.query);
   const { search, category, minPrice, maxPrice, minRating, inStock, featured, brand, sort='relevance' } = req.query;
-  const where = ['p.IsActive=true','(p.ShowPublicly=true OR p.ShowPublicly IS NULL)']; const params = [];
+  const where = ['p.isactive=true','(p.showpublicly=true OR p.showpublicly IS NULL)']; const params = [];
 
-  if (search)   { where.push('(p.Name LIKE ? OR p.Description LIKE ? OR p.Brand LIKE ? OR p.Tags LIKE ?)'); const q=`%${search}%`; params.push(q,q,q,q); }
-  if (category) { where.push('(c.CategoryName=? OR p.CategoryID=(SELECT CategoryID FROM Categories WHERE CategoryName=? LIMIT 1))'); params.push(category,category); }
-  if (minPrice) { where.push('p.Price>=?'); params.push(parseFloat(minPrice)); }
-  if (maxPrice) { where.push('p.Price<=?'); params.push(parseFloat(maxPrice)); }
-  if (minRating){ where.push('p.AverageRating>=?'); params.push(parseFloat(minRating)); }
-  if (inStock==='true') { where.push('p.StockQuantity>0'); }
-  if (featured==='true'){ where.push('p.IsFeatured=true'); }
-  if (brand)    { where.push('p.Brand LIKE ?'); params.push(`%${brand}%`); }
+  if (search)   { where.push('(p.name ILIKE ? OR p.description ILIKE ? OR p.brand ILIKE ? OR p.tags ILIKE ?)');  const q=`%${search}%`; params.push(q,q,q,q); }
+  if (category) { where.push('(c.categoryname=? OR p.categoryid=(SELECT categoryid FROM categories WHERE categoryname=? LIMIT 1))'); params.push(category,category); }
+  if (minPrice) { where.push('p.price>=?'); params.push(parseFloat(minPrice)); }
+  if (maxPrice) { where.push('p.price<=?'); params.push(parseFloat(maxPrice)); }
+  if (minRating){ where.push('p.averagerating>=?'); params.push(parseFloat(minRating)); }
+  if (inStock==='true') { where.push('p.stockquantity>0'); }
+  if (featured==='true'){ where.push('p.isfeatured=true'); }
+  if (brand)    { where.push('p.brand ILIKE ?'); params.push(`%${brand}%`); }
 
-  const sortMap = { price_asc:'p.Price ASC', price_desc:'p.Price DESC', rating:'p.AverageRating DESC', newest:'p.CreatedAt DESC', relevance:'p.IsFeatured DESC,p.ViewsCount DESC' };
-  const orderBy = sortMap[sort]||'p.IsFeatured DESC,p.ViewsCount DESC';
+  const sortMap = { price_asc:'p.price ASC', price_desc:'p.price DESC', rating:'p.averagerating DESC', newest:'p.createdatAt DESC', relevance:'p.IsFeatured DESC,p.ViewsCount DESC' };
+  const orderBy = sortMap[sort]||'p.isfeatured DESC,p.viewscount DESC';
 
-  const [[countRow]] = await pool.execute(
-    `SELECT COUNT(*) AS total FROM Products p LEFT JOIN Categories c ON c.CategoryID=p.CategoryID WHERE ${where.join(' AND ')}`, params
+  const [countRows] = await pool.execute(
+    `SELECT COUNT(*) AS total FROM products p LEFT JOIN categories c ON c.categoryid=p.categoryid WHERE ${where.join(' AND ')}`, params
   );
   const [rows] = await pool.execute(
-    `SELECT p.ProductID,p.CategoryID,p.SupplierID,p.Name,p.Description,p.Price,p.MRP,p.Brand,p.SKU,
-            p.AverageRating,p.ReviewsCount,p.StockQuantity,p.IsFeatured,p.ImageURLs,
-            c.CategoryName,
-            CASE WHEN p.MRP>0 THEN ROUND((p.MRP-p.Price)*100.0/p.MRP,0) ELSE 0 END AS DiscountPct
-     FROM Products p LEFT JOIN Categories c ON c.CategoryID=p.CategoryID
+    `SELECT p.productid,p.categoryid,p.supplierid,p.name,p.description,p.price,p.mrp,p.brand,p.sku,
+            p.averagerating,p.reviewscount,p.stockquantity,p.isfeatured,p.imageurls,
+            c.categoryname,
+            CASE WHEN p.mrp>0 THEN ROUND((p.mrp-p.price)*100.0/p.mrp,0) ELSE 0 END AS discountpct
+     FROM products p LEFT JOIN categories c ON c.categoryid=p.categoryid
      WHERE ${where.join(' AND ')} ORDER BY ${orderBy} LIMIT ${Number(limit)} OFFSET ${Number(offset)}`,
     params
   );
-  ok(res, { products:rows, pagination:{ total:countRow.total, page, limit, pages:Math.ceil(countRow.total/limit) } });
+  const countRow = Array.isArray(countRows[0]) ? countRows[0][0] : countRows[0];
+  const total = parseInt(countRow?.total || 0);
+  const actualRows = Array.isArray(rows[0]) ? rows[0] : rows;
+  ok(res, { products:actualRows, pagination:{ total, page, limit, pages:Math.ceil(total/limit) } });
 }));
 
 router.get('/products/:id', [param('id').isInt()], validate, wrap(async (req,res) => {
