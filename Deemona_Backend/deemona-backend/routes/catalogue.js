@@ -263,7 +263,7 @@ router.get('/inventory/alerts/all', authenticate, adminOnly, wrap(async (req,res
 
 
 router.get('/inventory/summary', authenticate, adminOnly, wrap(async (req,res) => {
-  const [result] = await pool.execute(\`
+  const [result] = await pool.execute(`
     SELECT 
       COUNT(DISTINCT p.productid) AS totalskus,
       SUM(p.stockquantity) AS totalunits,
@@ -272,18 +272,18 @@ router.get('/inventory/summary', authenticate, adminOnly, wrap(async (req,res) =
       SUM(CASE WHEN p.stockquantity = 0 THEN 1 ELSE 0 END) AS outofstock,
       SUM(p.stockquantity * COALESCE(p.costprice, 0)) AS totalstockvalue
     FROM products p WHERE p.isactive = true
-  \`);
+  `);
   const row = Array.isArray(result[0]) ? result[0][0] : result[0];
   ok(res, { summary: row || {} });
 }));
 
 router.get('/inventory/alerts', authenticate, adminOnly, wrap(async (req,res) => {
-  const [rows] = await pool.execute(\`
+  const [rows] = await pool.execute(`
     SELECT p.productid, p.name, p.sku, p.stockquantity, p.reorderlevel
     FROM products p 
     WHERE p.isactive=true AND p.stockquantity <= p.reorderlevel 
     ORDER BY p.stockquantity ASC LIMIT 20
-  \`);
+  `);
   const actualRows = Array.isArray(rows[0]) ? rows[0] : rows;
   ok(res, actualRows);
 }));
