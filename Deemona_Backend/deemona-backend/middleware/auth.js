@@ -38,11 +38,14 @@ async function denylistToken(jti, expiresAt) {
 // Check if token JTI is denylisted
 async function isTokenDenylisted(jti) {
   if (!jti) return false;
-  const [rows] = await pool.execute(
-    'SELECT 1 FROM TokenDenylist WHERE JTI=? AND ExpiresAt > NOW()',
-    [jti]
-  );
-  return rows.length > 0;
+  try {
+    const [rows] = await pool.execute(
+      'SELECT 1 FROM TokenDenylist WHERE JTI=? AND ExpiresAt > NOW()',
+      [jti]
+    );
+    const actualRows = Array.isArray(rows[0]) ? rows[0] : rows;
+    return actualRows.length > 0;
+  } catch { return false; }
 }
 
 // Middleware: verify JWT access token
