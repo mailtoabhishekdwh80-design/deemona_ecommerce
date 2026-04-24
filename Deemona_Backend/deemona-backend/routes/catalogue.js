@@ -39,17 +39,17 @@ router.get('/categories/:id/products', [param('id').isInt()], validate, wrap(asy
   const { sort='relevance' } = req.query;
   const sortMap = { price_asc:'p.price ASC', price_desc:'p.price DESC', rating:'p.averagerating DESC', newest:'p.createdatAt DESC' };
   const orderBy = sortMap[sort] || 'p.IsFeatured DESC, p.ViewsCount DESC';
-  const [[countRow]] = await pool.execute('SELECT COUNT(*) AS total FROM Products p WHERE p.CategoryID=? AND p.IsActive=true', [toInt(req.params.id)]);
+  const [countRows2] = await pool.execute('SELECT COUNT(*) AS total FROM products p WHERE p.categoryid=? AND p.isactive=true', [toInt(req.params.id)]);
   const [rows] = await pool.execute(
     `SELECT p.ProductID,p.Name,p.Price,p.MRP,p.AverageRating,p.ReviewsCount,p.StockQuantity,p.IsFeatured,p.ImageURLs,
             CASE WHEN p.MRP>0 THEN ROUND((p.MRP-p.Price)*100.0/p.MRP,0) ELSE 0 END AS DiscountPct
      FROM Products p WHERE p.CategoryID=? AND p.IsActive=true ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
     
   );
-  const countRow = Array.isArray(countRows[0]) ? countRows[0][0] : countRows[0];
-  const total = parseInt(countRow?.total || 0);
-  const actualRows = Array.isArray(rows[0]) ? rows[0] : rows;
-  ok(res, { products:actualRows, pagination:{ total, page, limit, pages:Math.ceil(total/limit) } });
+  const cr2 = Array.isArray(countRows2[0]) ? countRows2[0][0] : countRows2[0];
+  const total2 = parseInt(cr2?.total || 0);
+  const actualRows2 = Array.isArray(rows[0]) ? rows[0] : rows;
+  ok(res, { products:actualRows2, pagination:{ total:total2, page, limit, pages:Math.ceil(total2/limit) } });
 }));
 
 router.post('/categories', authenticate, adminOnly,
