@@ -81,30 +81,30 @@ export default function AdminOrders() {
                 {orders.length === 0 ? (
                   <tr><td colSpan={8} style={{ padding: '40px', textAlign: 'center', color: 'var(--muted)' }}>No orders found</td></tr>
                 ) : orders.map((o, i) => {
-                  const sc = STATUS_COLORS[o.Status] || { bg: '#f3f4f6', color: '#6b7280' };
+                  const sc = STATUS_COLORS[o.status] || { bg: '#f3f4f6', color: '#6b7280' };
                   return (
-                    <tr key={o.OrderID} style={{ borderBottom: '1px solid var(--border)', background: i % 2 ? 'var(--cream)' : 'var(--white)' }}>
-                      <td style={{ padding: '12px 16px', fontWeight: 700, color: 'var(--gold)', fontSize: 14 }}>#{o.OrderID}</td>
+                    <tr key={o.orderid} style={{ borderBottom: '1px solid var(--border)', background: i % 2 ? 'var(--cream)' : 'var(--white)' }}>
+                      <td style={{ padding: '12px 16px', fontWeight: 700, color: 'var(--gold)', fontSize: 14 }}>#{o.orderid}</td>
                       <td style={{ padding: '12px 16px' }}>
-                        <div style={{ fontSize: 13, fontWeight: 600 }}>{o.CustomerName || (o.FirstName + ' ' + o.LastName)}</div>
-                        <div style={{ fontSize: 11, color: 'var(--muted)' }}>{o.Email}</div>
+                        <div style={{ fontSize: 13, fontWeight: 600 }}>{o.customername || (o.firstname + ' ' + o.lastname)}</div>
+                        <div style={{ fontSize: 11, color: 'var(--muted)' }}>{o.email}</div>
                       </td>
-                      <td style={{ padding: '12px 16px', fontSize: 13, color: 'var(--sub)' }}>{o.ItemCount || '—'}</td>
-                      <td style={{ padding: '12px 16px', fontSize: 14, fontWeight: 700 }}>₹{o.TotalAmount?.toLocaleString('en-IN')}</td>
+                      <td style={{ padding: '12px 16px', fontSize: 13, color: 'var(--sub)' }}>{o.itemcount || '—'}</td>
+                      <td style={{ padding: '12px 16px', fontSize: 14, fontWeight: 700 }}>₹{o.totalamount?.toLocaleString('en-IN')}</td>
                       <td style={{ padding: '12px 16px', fontSize: 12 }}>
-                        <span style={{ textTransform: 'capitalize', color: 'var(--sub)' }}>{o.PaymentMethod?.replace(/_/g, ' ')}</span>
+                        <span style={{ textTransform: 'capitalize', color: 'var(--sub)' }}>{o.paymentmethod?.replace(/_/g, ' ')}</span>
                       </td>
                       <td style={{ padding: '12px 16px' }}>
-                        <span style={{ padding: '3px 10px', borderRadius: 100, fontSize: 11, fontWeight: 700, background: sc.bg, color: sc.color, textTransform: 'capitalize' }}>{o.Status}</span>
+                        <span style={{ padding: '3px 10px', borderRadius: 100, fontSize: 11, fontWeight: 700, background: sc.bg, color: sc.color, textTransform: 'capitalize' }}>{o.status}</span>
                       </td>
                       <td style={{ padding: '12px 16px', fontSize: 12, color: 'var(--muted)', whiteSpace: 'nowrap' }}>
-                        {new Date(o.OrderDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: '2-digit' })}
+                        {new Date(o.orderdate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: '2-digit' })}
                       </td>
                       <td style={{ padding: '12px 16px' }}>
                         <select
-                          value={o.Status}
-                          onChange={e => updateStatus(o.OrderID, e.target.value)}
-                          disabled={updating === o.OrderID || ['delivered','cancelled'].includes(o.Status)}
+                          value={o.status}
+                          onChange={e => updateStatus(o.orderid, e.target.value)}
+                          disabled={updating === o.orderid || ['delivered','cancelled'].includes(o.status)}
                           style={{ fontSize: 12, padding: '5px 8px', border: '1px solid var(--border)', borderRadius: 6, background: 'var(--white)', cursor: 'pointer', color: 'var(--ink)' }}
                         >
                           {STATUSES.map(s => <option key={s} value={s} style={{ textTransform: 'capitalize' }}>{s}</option>)}
