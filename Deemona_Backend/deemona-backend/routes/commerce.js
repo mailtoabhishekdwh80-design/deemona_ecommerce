@@ -520,7 +520,7 @@ router.get('/admin/orders', authenticate, adminOnly, wrap(async (req,res) => {
   const [rows] = await pool.execute(
     `SELECT o.*, CONCAT(c.firstname,' ',c.lastname) AS customername, c.email, COUNT(oi.orderitemid) AS itemcount
      FROM orders o INNER JOIN customers c ON c.customerid=o.customerid LEFT JOIN orderitems oi ON oi.orderid=o.orderid
-     WHERE ${where.join(' AND ')} GROUP BY o.orderid ORDER BY o.orderdate DESC LIMIT ${Number(limit)} OFFSET ${Number(offset)}`,
+     WHERE ${where.join(' AND ')} GROUP BY o.orderid, c.firstname, c.lastname, c.email ORDER BY o.orderdate DESC LIMIT ${Number(limit)} OFFSET ${Number(offset)}`,
     params
   );
   
