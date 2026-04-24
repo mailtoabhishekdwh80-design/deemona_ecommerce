@@ -122,7 +122,7 @@ export default function Dashboard() {
         api.get("/admin/dashboard").catch(()=>({data:{data:{}}})),
         api.get("/orders?limit=6&sort=newest").catch(()=>({data:{data:{orders:[]}}})),
       ]);
-      setStats(dashRes.data?.data||{});
+      setStats(dashRes.data?.data?.summary || dashRes.data?.data || {});
       setOrders(ordersRes.data?.data?.orders||[]);
     } catch(e){console.error(e);}
   };
