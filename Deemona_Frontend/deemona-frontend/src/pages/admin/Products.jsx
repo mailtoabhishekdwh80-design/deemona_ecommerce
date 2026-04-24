@@ -32,13 +32,13 @@ export default function AdminProducts() {
   const [search,     setSearch]     = useState('');
   const [page,       setPage]       = useState(1);
   const [total,      setTotal]      = useState(0);
-  const LIMIT = 20;
+  const LIMIT = 50;
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
       const [p, c] = await Promise.all([
-        Products.list({ page, limit: LIMIT, search: search || undefined }),
+        Products.list({ page, limit: LIMIT, search: search || undefined, sort: 'newest' }),
         Categories.list(),
       ]);
       const rawP = p.data?.products || [];
