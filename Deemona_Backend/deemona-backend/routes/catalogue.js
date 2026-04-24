@@ -37,7 +37,7 @@ router.get('/categories/:id', [param('id').isInt()], validate, wrap(async (req,r
 router.get('/categories/:id/products', [param('id').isInt()], validate, wrap(async (req,res) => {
   const { page, limit, offset } = paginate(req.query);
   const { sort='relevance' } = req.query;
-  const sortMap = { price_asc:'p.price ASC', price_desc:'p.price DESC', rating:'p.averagerating DESC', newest:'p.createdatAt DESC' };
+  const sortMap = { price_asc:'p.price ASC', price_desc:'p.price DESC', rating:'p.averagerating DESC', newest:'p.createdat DESC' };
   const orderBy = sortMap[sort] || 'p.IsFeatured DESC, p.ViewsCount DESC';
   const [countRows2] = await pool.execute('SELECT COUNT(*) AS total FROM products p WHERE p.categoryid=? AND p.isactive=true', [toInt(req.params.id)]);
   const [rows] = await pool.execute(
@@ -101,7 +101,7 @@ router.get('/products', wrap(async (req,res) => {
   if (featured==='true'){ where.push('p.isfeatured=true'); }
   if (brand)    { where.push('p.brand ILIKE ?'); params.push(`%${brand}%`); }
 
-  const sortMap = { price_asc:'p.price ASC', price_desc:'p.price DESC', rating:'p.averagerating DESC', newest:'p.createdatAt DESC', relevance:'p.IsFeatured DESC,p.ViewsCount DESC' };
+  const sortMap = { price_asc:'p.price ASC', price_desc:'p.price DESC', rating:'p.averagerating DESC', newest:'p.createdat DESC', relevance:'p.isfeatured DESC,p.viewscount DESC' };
   const orderBy = sortMap[sort]||'p.isfeatured DESC,p.viewscount DESC';
 
   const [countRows] = await pool.execute(
