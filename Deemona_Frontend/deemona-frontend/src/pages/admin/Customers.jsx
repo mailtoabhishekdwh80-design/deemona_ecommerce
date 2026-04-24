@@ -19,7 +19,8 @@ export default function AdminCustomers() {
     setLoading(true);
     try {
       const d = await CustomersAPI.list({ page, limit: LIMIT, search: search || undefined });
-      setCustomers(d.data?.customers || []);
+      const raw = d.data?.customers || [];
+      setCustomers(Array.isArray(raw[0]) ? raw[0] : raw);
       setTotal(d.data?.pagination?.total || 0);
     } catch { toast('Failed to load customers', 'error'); }
     finally { setLoading(false); }
@@ -61,31 +62,31 @@ export default function AdminCustomers() {
               {customers.length === 0 ? (
                 <tr><td colSpan={8} style={{ padding: '40px', textAlign: 'center', color: 'var(--muted)' }}>No customers found</td></tr>
               ) : customers.map((c, i) => (
-                <tr key={c.CustomerID} style={{ borderBottom: '1px solid var(--border)', background: i % 2 ? 'var(--cream)' : 'var(--white)' }}>
+                <tr key={c.customerid} style={{ borderBottom: '1px solid var(--border)', background: i % 2 ? 'var(--cream)' : 'var(--white)' }}>
                   <td style={{ padding: '12px 16px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                      <div style={{ width: 34, height: 34, borderRadius: '50%', background: 'var(--navy)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 700, flexShrink: 0 }}>{(c.FirstName || 'U')[0]}</div>
-                      <div style={{ fontSize: 13, fontWeight: 600 }}>{c.FirstName} {c.LastName}</div>
+                      <div style={{ width: 34, height: 34, borderRadius: '50%', background: 'var(--navy)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 700, flexShrink: 0 }}>{(c.firstname || 'U')[0]}</div>
+                      <div style={{ fontSize: 13, fontWeight: 600 }}>{c.name || (c.firstname + ' ' + c.lastname)}</div>
                     </div>
                   </td>
-                  <td style={{ padding: '12px 16px', fontSize: 13, color: 'var(--sub)' }}>{c.Email}</td>
-                  <td style={{ padding: '12px 16px', fontSize: 13, color: 'var(--muted)' }}>{c.PhoneNumber || '—'}</td>
-                  <td style={{ padding: '12px 16px', fontSize: 13, fontWeight: 600, color: 'var(--amber)' }}>{c.LoyaltyPoints?.toLocaleString('en-IN') || 0}</td>
+                  <td style={{ padding: '12px 16px', fontSize: 13, color: 'var(--sub)' }}>{c.email}</td>
+                  <td style={{ padding: '12px 16px', fontSize: 13, color: 'var(--muted)' }}>{c.phonenumber || '—'}</td>
+                  <td style={{ padding: '12px 16px', fontSize: 13, fontWeight: 600, color: 'var(--amber)' }}>{c.loyaltypoints || c.LoyaltyPoints || 0?.toLocaleString('en-IN') || 0}</td>
                   <td style={{ padding: '12px 16px' }}>
-                    <span style={{ fontSize: 12, fontWeight: 700, color: TIER_COLORS[c.LoyaltyTier] || '#6b7280' }}>{c.LoyaltyTier || 'Bronze'}</span>
+                    <span style={{ fontSize: 12, fontWeight: 700, color: TIER_COLORS[c.loyaltytier] || '#6b7280' }}>{c.loyaltytier || 'Bronze'}</span>
                   </td>
                   <td style={{ padding: '12px 16px' }}>
-                    <span style={{ padding: '3px 10px', borderRadius: 100, fontSize: 11, fontWeight: 700, background: c.AccountStatus === 'active' ? 'var(--green-l)' : 'var(--red-l)', color: c.AccountStatus === 'active' ? 'var(--green)' : 'var(--red)', textTransform: 'capitalize' }}>
-                      {c.AccountStatus}
+                    <span style={{ padding: '3px 10px', borderRadius: 100, fontSize: 11, fontWeight: 700, background: c.accountstatus === 'active' ? 'var(--green-l)' : 'var(--red-l)', color: c.accountstatus === 'active' ? 'var(--green)' : 'var(--red)', textTransform: 'capitalize' }}>
+                      {c.accountstatus}
                     </span>
                   </td>
                   <td style={{ padding: '12px 16px', fontSize: 12, color: 'var(--muted)', whiteSpace: 'nowrap' }}>
-                    {new Date(c.RegistrationDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: '2-digit' })}
+                    {new Date(c.registrationdate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: '2-digit' })}
                   </td>
                   <td style={{ padding: '12px 16px' }}>
-                    <button onClick={() => toggleStatus(c.CustomerID, c.AccountStatus)}
-                      style={{ fontSize: 11, padding: '5px 12px', borderRadius: 6, border: '1px solid var(--border)', background: 'transparent', cursor: 'pointer', fontWeight: 600, color: c.AccountStatus === 'active' ? 'var(--red)' : 'var(--green)' }}>
-                      {c.AccountStatus === 'active' ? 'Suspend' : 'Activate'}
+                    <button onClick={() => toggleStatus(c.customerid, c.accountstatus)}
+                      style={{ fontSize: 11, padding: '5px 12px', borderRadius: 6, border: '1px solid var(--border)', background: 'transparent', cursor: 'pointer', fontWeight: 600, color: c.accountstatus === 'active' ? 'var(--red)' : 'var(--green)' }}>
+                      {c.accountstatus === 'active' ? 'Suspend' : 'Activate'}
                     </button>
                   </td>
                 </tr>
