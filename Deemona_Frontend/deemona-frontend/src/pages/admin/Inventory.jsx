@@ -2,7 +2,7 @@
 import React, { useState, useEffect, useCallback } from "react";
 
 import axios from "axios";
-const api = axios.create({ baseURL: "/api" });
+const api = axios.create({ baseURL: import.meta.env.VITE_API_URL || "https://deemona-api.onrender.com/api" });
 api.interceptors.request.use(c => { c.headers.Authorization = "Bearer " + (localStorage.getItem("access_token")||""); return c; });
 const req = async (method, path, body) => {
   try {
@@ -157,12 +157,17 @@ export default function Inventory() {
         req("GET","/inventory/purchase-orders"),
         req("GET","/inventory/reorder-suggestions"),
       ]);
-      setInventory(inv.data?.data?.inventory||[]);
+      const rawInv = inv.data?.data?.inventory || [];
+      setInventory(Array.isArray(rawInv[0]) ? rawInv[0] : rawInv);
       setSummary(sum.data?.data?.summary||{});
-      setAlerts(alr.data?.data||[]);
-      setSuppliers(sup.data?.data||[]);
-      setPurchaseOrders(pos.data?.data?.purchaseOrders||[]);
-      setSuggestions(sug.data?.data?.suggestions||[]);
+      const rawAlr = alr.data?.data || [];
+      setAlerts(Array.isArray(rawAlr[0]) ? rawAlr[0] : rawAlr);
+      const rawSup = sup.data?.data || [];
+      setSuppliers(Array.isArray(rawSup[0]) ? rawSup[0] : rawSup);
+      const rawPos = pos.data?.data?.purchaseOrders || pos.data?.data || [];
+      setPurchaseOrders(Array.isArray(rawPos[0]) ? rawPos[0] : rawPos);
+      const rawSug = sug.data?.data?.suggestions || sug.data?.data || [];
+      setSuggestions(Array.isArray(rawSug[0]) ? rawSug[0] : rawSug);
     } catch(e){console.error(e);}
     setLoading(false);
   },[search,statusFilter,sortBy]);
@@ -171,7 +176,7 @@ export default function Inventory() {
 
   const handleAdjust = async () => {
     if(!adjustModal||!adjustForm.quantity) return;
-    await req("PATCH",`/inventory/${adjustModal.ProductID}/stock`,{
+    await req("PATCH",`/inventory/${adjustModal.productid}/stock`,{
       action:adjustForm.action,quantity:parseInt(adjustForm.quantity),reason:adjustForm.reason,
     });
     setAdjustModal(null);
@@ -215,12 +220,12 @@ export default function Inventory() {
       </div>
 
       <div style={{display:"grid",gridTemplateColumns:"repeat(6,1fr)",gap:12,marginBottom:24}}>
-        <StatCard label="Total SKUs" value={s.totalSKUs||0} color={C.blue}/>
-        <StatCard label="Total Units" value={Number(s.totalUnits||0).toLocaleString("en-IN")} color={C.teal}/>
-        <StatCard label="In Stock" value={s.inStock||0} color={C.green}/>
-        <StatCard label="Low Stock" value={s.lowStock||0} color={C.gold}/>
-        <StatCard label="Out of Stock" value={s.outOfStock||0} color={C.rose}/>
-        <StatCard label="Stock Value" value={"Rs."+Number(s.totalStockValue||0).toLocaleString("en-IN")} color={C.blue}/>
+        <StatCard label="Total SKUs" value={s.totalskus||0} color={C.blue}/>
+        <StatCard label="Total Units" value={Number(s.totalunits||0).toLocaleString("en-IN")} color={C.teal}/>
+        <StatCard label="In Stock" value={s.instock||0} color={C.green}/>
+        <StatCard label="Low Stock" value={s.lowstock||0} color={C.gold}/>
+        <StatCard label="Out of Stock" value={s.outofstock||0} color={C.rose}/>
+        <StatCard label="Stock Value" value={"Rs."+Number(s.totalstockvalue||0).toLocaleString("en-IN")} color={C.blue}/>
       </div>
 
       <div style={{display:"flex",gap:4,background:C.bg2,padding:4,borderRadius:10,border:`1px solid ${C.border}`,marginBottom:20,width:"fit-content"}}>
@@ -273,24 +278,24 @@ export default function Inventory() {
               </tr></thead>
               <tbody>
                 {inventory.map((p,i)=>{
-                  const sc=statusConfig[p.StockStatus]||{label:p.StockStatus,color:C.muted};
+                  const sc=statusConfig[p.stockstatus]||{label:p.stockstatus,color:C.muted};
                   return(
                     <TR key={i}>
                       <td style={{padding:"11px 12px"}}>
-                        <div style={{fontWeight:600,color:C.text,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",maxWidth:160}}>{p.Name}</div>
-                        <div style={{fontSize:11,color:C.muted}}>{p.Brand}</div>
+                        <div style={{fontWeight:600,color:C.text,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",maxWidth:160}}>{p.name}</div>
+                        <div style={{fontSize:11,color:C.muted}}>{p.brand}</div>
                       </td>
-                      <TD mono color={C.blue}>{p.SKU}</TD>
-                      <TD>{p.CategoryName}</TD>
+                      <TD mono color={C.blue}>{p.sku}</TD>
+                      <TD>{p.categoryname}</TD>
                       <td style={{padding:"11px 12px",fontWeight:700,
-                        color:p.StockQuantity===0?C.rose:p.StockQuantity<=p.ReorderLevel?C.gold:C.text}}>
-                        {p.StockQuantity}
+                        color:p.stockquantity===0?C.rose:p.stockquantity<=p.reorderlevel?C.gold:C.text}}>
+                        {p.stockquantity}
                       </td>
-                      <TD bold color={C.teal}>{p.AvailableQty}</TD>
-                      <TD>{p.ReorderLevel}</TD>
+                      <TD bold color={C.teal}>{p.availableqty}</TD>
+                      <TD>{p.reorderlevel}</TD>
                       <td style={{padding:"11px 12px"}}><Badge text={sc.label} color={sc.color}/></td>
                       <td style={{padding:"11px 12px",fontWeight:600,color:C.text}}>
-                        {"Rs."+Number(p.StockValue||0).toLocaleString("en-IN")}
+                        {"Rs."+Number(p.stockvalue||0).toLocaleString("en-IN")}
                       </td>
                       <td style={{padding:"11px 12px"}}>
                         <Btn small color={C.blue} onClick={()=>setAdjustModal(p)}>Adjust</Btn>
@@ -321,12 +326,12 @@ export default function Inventory() {
                 <tbody>
                   {alerts.map((a,i)=>(
                     <TR key={i}>
-                      <TD bold color={C.text}>{a.Name}</TD>
-                      <TD mono color={C.blue}>{a.SKU}</TD>
+                      <TD bold color={C.text}>{a.name}</TD>
+                      <TD mono color={C.blue}>{a.sku}</TD>
                       <TD>{a.SupplierName||"—"}</TD>
                       <td style={{padding:"11px 12px",fontWeight:700,
-                        color:a.StockQuantity===0?C.rose:C.gold}}>{a.StockQuantity}</td>
-                      <TD>{a.ReorderLevel}</TD>
+                        color:a.stockquantity===0?C.rose:C.gold}}>{a.stockquantity}</td>
+                      <TD>{a.reorderlevel}</TD>
                       <td style={{padding:"11px 12px"}}>
                         <Badge text={a.AlertType==="out_of_stock"?"Out of Stock":"Low Stock"}
                           color={a.AlertType==="out_of_stock"?C.rose:C.gold}/>
@@ -383,12 +388,12 @@ export default function Inventory() {
                   return(
                     <TR key={i}>
                       <TD mono color={C.blue} bold>{po.PONumber}</TD>
-                      <TD color={C.text}>{po.SupplierName||"—"}</TD>
+                      <TD color={C.text}>{po.suppliername||"—"}</TD>
                       <TD>{po.ItemCount||0}</TD>
                       <TD bold color={C.text}>{"Rs."+Number(po.TotalAmount||0).toLocaleString("en-IN")}</TD>
-                      <td style={{padding:"11px 12px"}}><Badge text={po.Status} color={sc[po.Status]||C.muted}/></td>
+                      <td style={{padding:"11px 12px"}}><Badge text={po.status} color={sc[po.status]||C.muted}/></td>
                       <TD>{po.ExpectedDeliveryDate?new Date(po.ExpectedDeliveryDate).toLocaleDateString("en-IN"):"—"}</TD>
-                      <TD>{new Date(po.CreatedAt).toLocaleDateString("en-IN")}</TD>
+                      <TD>{new Date(po.createdat).toLocaleDateString("en-IN")}</TD>
                     </TR>
                   );
                 })}
