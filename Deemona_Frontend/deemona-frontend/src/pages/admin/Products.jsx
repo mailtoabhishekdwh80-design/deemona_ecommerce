@@ -41,9 +41,11 @@ export default function AdminProducts() {
         Products.list({ page, limit: LIMIT, search: search || undefined }),
         Categories.list(),
       ]);
-      setProducts(p.data?.products || []);
+      const rawP = p.data?.products || [];
+      setProducts(Array.isArray(rawP[0]) ? rawP[0] : rawP);
       setTotal(p.data?.pagination?.total || 0);
-      setCategories(c.data || []);
+      const rawC = c.data || [];
+      setCategories(Array.isArray(rawC[0]) ? rawC[0] : rawC);
     } catch { toast('Failed to load products', 'error'); }
     finally { setLoading(false); }
   }, [page, search]);
@@ -53,9 +55,9 @@ export default function AdminProducts() {
   const openCreate = () => { setForm(EMPTY); setEditing(null); setModal('create'); };
   const openEdit = p => {
     let imageURL = '';
-    try { const arr = typeof p.ImageURLs === 'string' ? JSON.parse(p.ImageURLs) : p.ImageURLs; imageURL = Array.isArray(arr) ? arr[0] || '' : ''; } catch {}
-    setForm({ ...p, IsFeatured: !!p.IsFeatured, ImageURL: imageURL });
-    setEditing(p.ProductID); setModal('edit');
+    try { const arr = typeof p.imageurls === 'string' ? JSON.parse(p.imageurls) : p.imageurls; imageURL = Array.isArray(arr) ? arr[0] || '' : ''; } catch {}
+    setForm({ ...p, IsFeatured: !!p.isfeatured, ImageURL: imageURL });
+    setEditing(p.productid); setModal('edit');
   };
   const closeModal = () => { setModal(null); setEditing(null); };
 
@@ -121,34 +123,34 @@ export default function AdminProducts() {
                 {products.length === 0 ? (
                   <tr><td colSpan={7} style={{ padding: '40px', textAlign: 'center', color: 'var(--muted)' }}>No products found</td></tr>
                 ) : products.map((p, i) => (
-                  <tr key={p.ProductID} style={{ borderBottom: '1px solid var(--border)', background: i % 2 ? 'var(--cream)' : 'var(--white)' }}>
+                  <tr key={p.productid} style={{ borderBottom: '1px solid var(--border)', background: i % 2 ? 'var(--cream)' : 'var(--white)' }}>
                     <td style={{ padding: '10px 16px', width: 60 }}>
-                      {(() => { try { const arr = typeof p.ImageURLs === 'string' ? JSON.parse(p.ImageURLs) : p.ImageURLs; const url = Array.isArray(arr) ? arr[0] : ''; return url ? <img src={url} alt={p.Name} style={{ width: 48, height: 48, objectFit: 'cover', borderRadius: 8, border: '1px solid var(--border)' }} onError={e => e.target.style.display='none'}/> : <div style={{ width: 48, height: 48, borderRadius: 8, background: 'var(--cream)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 20 }}>{'?'}</div>; } catch { return null; } })()}
+                      {(() => { try { const arr = typeof p.imageurls === 'string' ? JSON.parse(p.imageurls) : p.imageurls; const url = Array.isArray(arr) ? arr[0] : ''; return url ? <img src={url} alt={p.name} style={{ width: 48, height: 48, objectFit: 'cover', borderRadius: 8, border: '1px solid var(--border)' }} onError={e => e.target.style.display='none'}/> : <div style={{ width: 48, height: 48, borderRadius: 8, background: 'var(--cream)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 20 }}>{'?'}</div>; } catch { return null; } })()}
                     </td>
                     <td style={{ padding: '10px 16px' }}>
-                      <div style={{ fontSize: 13, fontWeight: 600, maxWidth: 200, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.Name}</div>
-                      {p.Brand && <div style={{ fontSize: 11, color: 'var(--muted)' }}>{p.Brand}</div>}
+                      <div style={{ fontSize: 13, fontWeight: 600, maxWidth: 200, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.name}</div>
+                      {p.brand && <div style={{ fontSize: 11, color: 'var(--muted)' }}>{p.brand}</div>}
                     </td>
-                    <td style={{ padding: '12px 16px', fontSize: 12, fontFamily: 'var(--mono)', color: 'var(--muted)' }}>{p.SKU}</td>
-                    <td style={{ padding: '12px 16px', fontSize: 12, color: 'var(--sub)' }}>{p.CategoryName}</td>
+                    <td style={{ padding: '12px 16px', fontSize: 12, fontFamily: 'var(--mono)', color: 'var(--muted)' }}>{p.sku}</td>
+                    <td style={{ padding: '12px 16px', fontSize: 12, color: 'var(--sub)' }}>{p.categoryname}</td>
                     <td style={{ padding: '12px 16px' }}>
-                      <div style={{ fontSize: 13, fontWeight: 700 }}>Rs.{Number(p.Price).toLocaleString('en-IN')}</div>
-                      {p.MRP > p.Price && <div style={{ fontSize: 11, color: 'var(--muted)', textDecoration: 'line-through' }}>Rs.{Number(p.MRP).toLocaleString('en-IN')}</div>}
+                      <div style={{ fontSize: 13, fontWeight: 700 }}>Rs.{Number(p.price).toLocaleString('en-IN')}</div>
+                      {p.mrp > p.price && <div style={{ fontSize: 11, color: 'var(--muted)', textDecoration: 'line-through' }}>Rs.{Number(p.mrp).toLocaleString('en-IN')}</div>}
                     </td>
                     <td style={{ padding: '12px 16px' }}>
-                      <span style={{ fontSize: 13, fontWeight: 600, color: p.StockQuantity <= 0 ? 'var(--red)' : p.StockQuantity <= 10 ? 'var(--amber)' : 'var(--green)' }}>
-                        {p.StockQuantity}
+                      <span style={{ fontSize: 13, fontWeight: 600, color: p.stockquantity <= 0 ? 'var(--red)' : p.stockquantity <= 10 ? 'var(--amber)' : 'var(--green)' }}>
+                        {p.stockquantity}
                       </span>
                     </td>
                     <td style={{ padding: '12px 16px' }}>
-                      <span style={{ padding: '3px 10px', borderRadius: 100, fontSize: 11, fontWeight: 600, background: p.IsActive ? 'var(--green-l)' : 'var(--red-l)', color: p.IsActive ? 'var(--green)' : 'var(--red)' }}>
-                        {p.IsActive ? 'Active' : 'Inactive'}
+                      <span style={{ padding: '3px 10px', borderRadius: 100, fontSize: 11, fontWeight: 600, background: p.isactive ? 'var(--green-l)' : 'var(--red-l)', color: p.isactive ? 'var(--green)' : 'var(--red)' }}>
+                        {p.isactive ? 'Active' : 'Inactive'}
                       </span>
                     </td>
                     <td style={{ padding: '12px 16px' }}>
                       <div style={{ display: 'flex', gap: 6 }}>
                         <button onClick={() => openEdit(p)} style={{ padding: "6px 12px", borderRadius: 6, border: "1px solid #d1d5db", background: "#fff", color: "#374151", cursor: "pointer", fontSize: 12, fontWeight: 600 }}>Edit</button>
-                        <button onClick={() => handleDelete(p.ProductID)} style={{ padding: '6px 12px', borderRadius: 6, border: 'none', background: 'var(--red-l)', color: 'var(--red)', cursor: 'pointer', fontSize: 12, fontWeight: 600 }}>Del</button>
+                        <button onClick={() => handleDelete(p.productid)} style={{ padding: '6px 12px', borderRadius: 6, border: 'none', background: 'var(--red-l)', color: 'var(--red)', cursor: 'pointer', fontSize: 12, fontWeight: 600 }}>Del</button>
                       </div>
                     </td>
                   </tr>
@@ -199,7 +201,7 @@ export default function AdminProducts() {
                 <label style={{ fontSize: 12, fontWeight: 600, color: "#374151", marginBottom: 5, display: "block", textTransform: "uppercase", letterSpacing: ".05em" }}>Category</label>
                 <select value={form.CategoryID} onChange={upd('CategoryID')} required style={{ width: "100%", padding: "9px 12px", border: "1px solid #d1d5db", borderRadius: 8, fontSize: 13, color: "#111827", outline: "none", boxSizing: "border-box", background: "#fff" }}>
                   <option value="">Select category</option>
-                  {categories.map(c => <option key={c.CategoryID} value={c.CategoryID}>{c.CategoryName}</option>)}
+                  {categories.map(c => <option key={c.categoryid} value={c.categoryid}>{c.categoryname}</option>)}
                 </select>
               </div>
 
