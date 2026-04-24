@@ -2,7 +2,7 @@ import React, { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import axios from "axios";
 
-const api = axios.create({ baseURL: "/api" });
+const api = axios.create({ baseURL: import.meta.env.VITE_API_URL || "https://deemona-api.onrender.com/api" });
 api.interceptors.request.use(c => {
   c.headers.Authorization = "Bearer " + (localStorage.getItem("access_token")||"");
   return c;
@@ -177,12 +177,12 @@ export default function Dashboard() {
 
       {/* KPIs */}
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(200px,1fr))",gap:14,marginBottom:24}}>
-        <KPI label="Gross Revenue" value={`Rs.${Number(s.totalrevenue||847500).toLocaleString("en-IN")}`} delta={18.4} deltaLabel="vs last month" color={C.blue} spark={revSpark}/>
-        <KPI label="Total Orders" value={s.totalorders||284} delta={8.3} deltaLabel="vs last month" color={C.teal} spark={ordSpark}/>
-        <KPI label="Customers" value={s.totalcustomers||1842} delta={15.2} deltaLabel="vs last month" color={C.green} spark={custSpark}/>
-        <KPI label="Avg Order Value" value={`Rs.${Number(s.avgordervalue||2984).toLocaleString("en-IN")}`} delta={9.1} deltaLabel="vs last month" color={C.gold} spark={[30,28,35,32,38,34,40,36,42,38,44,40]}/>
-        <KPI label="Pending Orders" value={s.pendingorders||23} delta={0} deltaLabel="need attention" color="#f59e0b" spark={[5,8,6,9,7,11,8,12,9,13,10,14]}/>
-        <KPI label="Low Stock Items" value={s.lowstockitems||12} delta={0} deltaLabel="reorder needed" color={C.rose} spark={[2,3,2,4,3,5,4,6,5,7,6,8]}/>
+        <KPI label="Gross Revenue" value={`Rs.${Number(s.totalrevenue||0).toLocaleString("en-IN")}`} delta={18.4} deltaLabel="vs last month" color={C.blue} spark={revSpark}/>
+        <KPI label="Total Orders" value={s.totalorders||0} delta={8.3} deltaLabel="vs last month" color={C.teal} spark={ordSpark}/>
+        <KPI label="Customers" value={s.totalcustomers||0} delta={15.2} deltaLabel="vs last month" color={C.green} spark={custSpark}/>
+        <KPI label="Avg Order Value" value={`Rs.${Number(s.avgordervalue||0).toLocaleString("en-IN")}`} delta={9.1} deltaLabel="vs last month" color={C.gold} spark={[30,28,35,32,38,34,40,36,42,38,44,40]}/>
+        <KPI label="Pending Orders" value={s.pendingorders||0} delta={0} deltaLabel="need attention" color="#f59e0b" spark={[5,8,6,9,7,11,8,12,9,13,10,14]}/>
+        <KPI label="Low Stock Items" value={s.lowstockitems||0} delta={0} deltaLabel="reorder needed" color={C.rose} spark={[2,3,2,4,3,5,4,6,5,7,6,8]}/>
       </div>
 
       {/* Charts Row */}
