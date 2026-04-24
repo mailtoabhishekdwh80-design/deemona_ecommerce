@@ -152,7 +152,7 @@ export default function Inventory() {
     setLoading(true);
     try {
       const [inv,sum,alr,sup,pos,sug] = await Promise.all([
-        req("GET",`/inventory?sort=${sortBy}&status=${statusFilter}&search=${encodeURIComponent(search)}&limit=100&page=${page}`),
+        req("GET",`/inventory?sort=${sortBy}&status=${statusFilter}&search=${encodeURIComponent(search)}&limit=20&page=${page}`),
         req("GET","/inventory/summary"),
         req("GET","/inventory/alerts"),
         req("GET","/inventory/suppliers/all"),
