@@ -140,6 +140,8 @@ export default function Inventory() {
   const [statusFilter, setStatusFilter] = useState("");
   const [sortBy, setSortBy] = useState("stock_asc");
   const [adjustModal, setAdjustModal] = useState(null);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
   const [supplierModal, setSupplierModal] = useState(false);
   const [poModal, setPoModal] = useState(false);
   const [adjustForm, setAdjustForm] = useState({action:"add",quantity:"",reason:""});
@@ -150,7 +152,7 @@ export default function Inventory() {
     setLoading(true);
     try {
       const [inv,sum,alr,sup,pos,sug] = await Promise.all([
-        req("GET",`/inventory?sort=${sortBy}&status=${statusFilter}&search=${encodeURIComponent(search)}&limit=100`),
+        req("GET",`/inventory?sort=${sortBy}&status=${statusFilter}&search=${encodeURIComponent(search)}&limit=100&page=${page}`),
         req("GET","/inventory/summary"),
         req("GET","/inventory/alerts"),
         req("GET","/inventory/suppliers/all"),
@@ -159,6 +161,7 @@ export default function Inventory() {
       ]);
       const rawInv = inv.data?.data?.inventory || [];
       setInventory(Array.isArray(rawInv[0]) ? rawInv[0] : rawInv);
+      setTotalPages(inv.data?.data?.pagination?.pages || 1);
       setSummary(sum.data?.data?.summary||{});
       const rawAlr = alr.data?.data || [];
       setAlerts(Array.isArray(rawAlr[0]) ? rawAlr[0] : rawAlr);
@@ -170,7 +173,9 @@ export default function Inventory() {
       setSuggestions(Array.isArray(rawSug[0]) ? rawSug[0] : rawSug);
     } catch(e){console.error(e);}
     setLoading(false);
-  },[search,statusFilter,sortBy]);
+  },[page,search,statusFilter,sortBy]);
+
+  useEffect(() => { setPage(1); }, [search, statusFilter, sortBy]);
 
   useEffect(()=>{loadAll();},[loadAll]);
 
