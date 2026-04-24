@@ -314,6 +314,13 @@ export default function Inventory() {
               </tbody>
             </table>
           </div>
+          {totalPages > 1 && (
+            <div style={{display:"flex",justifyContent:"center",gap:8,padding:"16px",borderTop:`1px solid ${C.border}`}}>
+              <Btn onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1} outline small>Previous</Btn>
+              <span style={{padding:"8px 16px",fontSize:13,color:C.muted}}>Page {page} of {totalPages}</span>
+              <Btn onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={page === totalPages} outline small>Next</Btn>
+            </div>
+          )}
         </Card>
       )}
 
