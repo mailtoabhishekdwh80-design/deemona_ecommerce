@@ -46,7 +46,7 @@ export default function AdminProducts() {
       setTotal(p.data?.pagination?.total || 0);
       const rawC = c.data || [];
       setCategories(Array.isArray(rawC[0]) ? rawC[0] : rawC);
-    } catch { toast('Failed to load products', 'error'); }
+    } catch(err) { console.error('Products load error:', err); toast('Failed to load products: ' + (err?.message || err?.error || JSON.stringify(err)), 'error'); }
     finally { setLoading(false); }
   }, [page, search]);
 
