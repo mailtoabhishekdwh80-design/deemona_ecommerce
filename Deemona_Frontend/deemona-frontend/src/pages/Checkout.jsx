@@ -5,37 +5,52 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
 import { Orders, Payments, Addresses } from '../api/index.js';
 
+
+// Payment method logos - Real images
+const PAYMENT_LOGOS = {
+  phonepe: "https://upload.wikimedia.org/wikipedia/commons/thumb/0/04/PhonePe_Logo.png/320px-PhonePe_Logo.png",
+  gpay: "https://upload.wikimedia.org/wikipedia/commons/thumb/f/f2/Google_Pay_Logo.svg/512px-Google_Pay_Logo.svg.png",
+  paytm: "https://upload.wikimedia.org/wikipedia/commons/2/24/Paytm_Logo_%28standalone%29.svg",
+  upi: "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e1/UPI-Logo-vector.svg/512px-UPI-Logo-vector.svg.png",
+  visa: "https://upload.wikimedia.org/wikipedia/commons/thumb/5/5e/Visa_Inc._logo.svg/512px-Visa_Inc._logo.svg.png",
+  mastercard: "https://upload.wikimedia.org/wikipedia/commons/thumb/2/2a/Mastercard-logo.svg/512px-Mastercard-logo.svg.png",
+  rupay: "https://upload.wikimedia.org/wikipedia/commons/thumb/1/1e/RuPay.svg/512px-RuPay.svg.png",
+  amex: "https://upload.wikimedia.org/wikipedia/commons/thumb/f/fa/American_Express_logo_%282018%29.svg/512px-American_Express_logo_%282018%29.svg.png",
+  cod: "https://cdn-icons-png.flaticon.com/512/4829/4829692.png"
+};
+
+const LogoBadge = ({ src, alt }) => (
+  <img 
+    src={src} 
+    alt={alt}
+    style={{
+      height: 24,
+      maxWidth: 60,
+      objectFit: 'contain',
+      margin: '0 6px'
+    }}
+    onError={(e) => e.target.style.display = 'none'}
+  />
+);
+
 // Payment methods with SVG logos
-const PHONEPE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="36" height="20"><rect width="48" height="48" rx="8" fill="#5f259f"/><text x="50%" y="60%" dominant-baseline="middle" text-anchor="middle" fill="white" font-size="10" font-family="Arial" font-weight="bold">PhonePe</text></svg>`;
-const GPAY_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 32" width="44" height="22"><rect width="80" height="32" rx="4" fill="white"/><text x="50%" y="55%" dominant-baseline="middle" text-anchor="middle" fill="#1a73e8" font-size="11" font-family="Arial" font-weight="bold">GPay</text></svg>`;
-const PAYTM_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 32" width="44" height="22"><rect width="80" height="32" rx="4" fill="#002970"/><text x="50%" y="55%" dominant-baseline="middle" text-anchor="middle" fill="white" font-size="11" font-family="Arial" font-weight="bold">Paytm</text></svg>`;
-const UPI_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 32" width="44" height="22"><rect width="80" height="32" rx="4" fill="white" stroke="#eee"/><text x="50%" y="40%" dominant-baseline="middle" text-anchor="middle" fill="#ff6b00" font-size="8" font-family="Arial" font-weight="bold">Powered by</text><text x="50%" y="72%" dominant-baseline="middle" text-anchor="middle" fill="#1a1f71" font-size="12" font-family="Arial" font-weight="bold">UPI</text></svg>`;
-const VISA_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 32" width="44" height="22"><rect width="80" height="32" rx="4" fill="#1a1f71"/><text x="50%" y="58%" dominant-baseline="middle" text-anchor="middle" fill="white" font-size="16" font-family="Arial" font-weight="bold" font-style="italic">VISA</text></svg>`;
-const MC_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 50 32" width="36" height="22"><rect width="50" height="32" rx="4" fill="white" stroke="#eee"/><circle cx="19" cy="16" r="11" fill="#EB001B"/><circle cx="31" cy="16" r="11" fill="#F79E1B"/><path d="M25 8.5a11 11 0 0 1 0 15 11 11 0 0 1 0-15z" fill="#FF5F00"/></svg>`;
-const AMEX_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 32" width="44" height="22"><rect width="80" height="32" rx="4" fill="#007bc1"/><text x="50%" y="58%" dominant-baseline="middle" text-anchor="middle" fill="white" font-size="10" font-family="Arial" font-weight="bold">AMEX</text></svg>`;
-const RUPAY_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 32" width="44" height="22"><rect width="80" height="32" rx="4" fill="white" stroke="#eee"/><text x="50%" y="40%" dominant-baseline="middle" text-anchor="middle" fill="#1a6634" font-size="12" font-family="Arial" font-weight="bold">RuPay</text><rect x="10" y="20" width="60" height="4" rx="2" fill="#f37021"/></svg>`;
 const MAESTRO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 50 32" width="36" height="22"><rect width="50" height="32" rx="4" fill="white" stroke="#eee"/><circle cx="19" cy="16" r="11" fill="#003473"/><circle cx="31" cy="16" r="11" fill="#e2001a" opacity="0.85"/><text x="50%" y="58%" dominant-baseline="middle" text-anchor="middle" fill="white" font-size="7" font-family="Arial" font-weight="bold">maestro</text></svg>`;
 const SBI_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 32" width="40" height="22"><rect width="60" height="32" rx="4" fill="#2d6a9f"/><text x="50%" y="55%" dominant-baseline="middle" text-anchor="middle" fill="white" font-size="12" font-family="Arial" font-weight="bold">SBI</text></svg>`;
 const HDFC_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 32" width="40" height="22"><rect width="60" height="32" rx="4" fill="#004c8f"/><text x="50%" y="55%" dominant-baseline="middle" text-anchor="middle" fill="#e31837" font-size="10" font-family="Arial" font-weight="bold">HDFC</text></svg>`;
 const ICICI_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 32" width="40" height="22"><rect width="60" height="32" rx="4" fill="white" stroke="#eee"/><text x="50%" y="55%" dominant-baseline="middle" text-anchor="middle" fill="#f37021" font-size="10" font-family="Arial" font-weight="bold">ICICI</text></svg>`;
 const AXIS_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 32" width="40" height="22"><rect width="60" height="32" rx="4" fill="#800000"/><text x="50%" y="55%" dominant-baseline="middle" text-anchor="middle" fill="white" font-size="10" font-family="Arial" font-weight="bold">AXIS</text></svg>`;
 
-const LogoBadge = ({ svg }) => (
-  <span style={{ display:'inline-flex', alignItems:'center', justifyContent:'center', background:'#f8f8f8', border:'1px solid #e0e0e0', borderRadius:5, padding:'2px 4px', margin:'0 2px' }}
-    dangerouslySetInnerHTML={{ __html: svg }} />
-);
+
 
 const PAYMENT_METHODS = [
   { value: 'upi', label: 'UPI', desc: 'PhonePe, GPay, Paytm & more',
-    logos: [PHONEPE_SVG, GPAY_SVG, PAYTM_SVG, UPI_SVG] },
+    logos: [PAYMENT_LOGOS.phonepe, PAYMENT_LOGOS.gpay, PAYMENT_LOGOS.paytm, PAYMENT_LOGOS.upi] },
   { value: 'credit_card', label: 'Credit Card', desc: 'Visa, Mastercard, Amex, RuPay',
-    logos: [VISA_SVG, MC_SVG, AMEX_SVG, RUPAY_SVG] },
+    logos: [PAYMENT_LOGOS.visa, PAYMENT_LOGOS.mastercard, PAYMENT_LOGOS.amex, PAYMENT_LOGOS.rupay] },
   { value: 'debit_card', label: 'Debit Card', desc: 'All bank debit cards accepted',
-    logos: [VISA_SVG, MC_SVG, RUPAY_SVG, MAESTRO_SVG] },
-  { value: 'net_banking', label: 'Net Banking', desc: 'SBI, HDFC, ICICI, Axis & 50+ banks',
-    logos: [SBI_SVG, HDFC_SVG, ICICI_SVG, AXIS_SVG] },
-  { value: 'cod', label: 'Cash on Delivery', desc: '+₹29 handling fee applies',
-    logos: [] },
+    logos: [PAYMENT_LOGOS.visa, PAYMENT_LOGOS.mastercard, PAYMENT_LOGOS.rupay] },
+  { value: 'netbanking', label: 'Net Banking', desc: 'All Indian banks', logos: [] },
+  { value: 'cod', label: 'Cash on Delivery', desc: 'Pay when you receive', logos: [PAYMENT_LOGOS.cod] }
 ];
 
 function loadRazorpay() {
@@ -270,7 +285,7 @@ export default function Checkout() {
             </button>
 
             <div style={{ display: 'flex', justifyContent: 'center', gap: 8, marginTop: 16, flexWrap: 'wrap' }}>
-              {[UPI_SVG, VISA_SVG, MC_SVG, RUPAY_SVG].map((svg, i) => <LogoBadge key={i} svg={svg} />)}
+              {[PAYMENT_LOGOS.upi, PAYMENT_LOGOS.visa, PAYMENT_LOGOS.mastercard, PAYMENT_LOGOS.rupay].map((src, i) => <LogoBadge key={i} src={src} alt="Payment" />)}
             </div>
             <p style={{ fontSize: 11, color: 'var(--muted)', textAlign: 'center', marginTop: 10 }}>
               🔒 Secured by Razorpay. Your payment info is never stored.
