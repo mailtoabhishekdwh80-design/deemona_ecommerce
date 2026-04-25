@@ -362,7 +362,7 @@ router.get('/suppliers/all', authenticate, adminOnly, wrap(async (req, res) => {
 router.get('/suppliers/:id', authenticate, adminOnly, [param('id').isInt()], validate,
   wrap(async (req, res) => {
     const [[supplier]] = await pool.execute(
-      'SELECT * FROM Suppliers WHERE SupplierID=? AND IsActive=true', [toInt(req.params.id)]
+      'SELECT supplierid, name AS companyname, email AS contactemail, city, phone, country, isactive, createdat FROM suppliers WHERE supplierid=? AND isactive=true', [toInt(req.params.id)]
     );
     if (!supplier) return fail(res, 'Supplier not found', 404);
 
