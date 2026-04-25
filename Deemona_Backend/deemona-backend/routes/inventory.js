@@ -391,10 +391,6 @@ router.post('/suppliers', authenticate, adminOnly,
         (name, email, phone, address, city, country, isactive)
       VALUES (?,?,?,?,?,?,?)
     `, [companyName, contactEmail||null, contactPhone||null, address||null, city||null, country, true]);
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,1)
-    `, [companyName, contactName||null, contactEmail||null, contactPhone||null,
-        address||null, city||null, state||null, country, gstNumber||null,
-        paymentTerms||null, leadTimeDays||null, notes||null]);
 
     ok(res, { supplierID: result.insertId, message: 'Supplier created' }, 201);
   })
