@@ -1,3 +1,4 @@
+// Supplier endpoints fixed
 // routes/catalogue.js  — Categories + Products + Inventory (MySQL)
 'use strict';
 const router = require('express').Router();
