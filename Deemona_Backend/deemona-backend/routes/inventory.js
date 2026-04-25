@@ -334,28 +334,29 @@ router.post('/bulk-adjust', authenticate, adminOnly,
 // GET /api/inventory/suppliers/all
 router.get('/suppliers/all', authenticate, adminOnly, wrap(async (req, res) => {
   const { search } = req.query;
-  const where  = ['s.IsActive=true'];
+  const where  = ['s.isactive=true'];
   const params = [];
 
   if (search) {
-    where.push('(s.Name LIKE ? OR s.ContactEmail LIKE ? OR s.City LIKE ?)');
+    where.push('(s.name ILIKE ? OR s.email ILIKE ? OR s.city ILIKE ?)');
     const q = `%${search}%`;
     params.push(q, q, q);
   }
 
   const [rows] = await pool.execute(`
-    SELECT s.*,
-           COUNT(p.ProductID)                         AS ProductCount,
-           SUM(p.StockQuantity)                       AS TotalStock,
-           SUM(p.StockQuantity * p.CostPrice)         AS TotalStockValue
-    FROM Suppliers s
-    LEFT JOIN Products p ON p.SupplierID=s.SupplierID AND p.IsActive=true
+    SELECT s.supplierid, s.name, s.email, s.phone, s.city, s.country,
+           COUNT(p.productid) AS productcount,
+           SUM(p.stockquantity) AS totalstock,
+           SUM(p.stockquantity * p.costprice) AS totalstockvalue
+    FROM suppliers s
+    LEFT JOIN products p ON p.supplierid=s.supplierid AND p.isactive=true
     WHERE ${where.join(' AND ')}
-    GROUP BY s.SupplierID
-    ORDER BY s.Name
+    GROUP BY s.supplierid, s.name, s.email, s.phone, s.city, s.country
+    ORDER BY s.name
   `, params);
 
-  ok(res, rows);
+  const actualRows = Array.isArray(rows[0]) ? rows[0] : rows;
+  ok(res, actualRows);
 }));
 
 // GET /api/inventory/suppliers/:id
