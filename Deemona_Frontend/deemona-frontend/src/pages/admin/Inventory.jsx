@@ -370,13 +370,13 @@ export default function Inventory() {
               <tbody>
                 {suppliers.map((s,i)=>(
                   <TR key={i}>
-                    <TD bold color={C.text}>{s.CompanyName}</TD>
-                    <TD>{s.City||"—"}</TD>
-                    <TD color={C.blue}>{s.ContactEmail||"—"}</TD>
+                    <TD bold color={C.text}>{s.companyname || s.name}</TD>
+                    <TD>{s.city||"—"}</TD>
+                    <TD color={C.blue}>{s.contactemail || s.email||"—"}</TD>
                     <TD>{s.ProductCount||0}</TD>
-                    <TD>{Number(s.TotalStock||0).toLocaleString("en-IN")}</TD>
-                    <TD color={C.teal} bold>{"Rs."+Number(s.TotalStockValue||0).toLocaleString("en-IN")}</TD>
-                    <TD>{(s.LeadTimeDays||7)+" days"}</TD>
+                    <TD>{Number(s.totalstock || 0||0).toLocaleString("en-IN")}</TD>
+                    <TD color={C.teal} bold>{"Rs."+Number(s.totalstock || 0Value||0).toLocaleString("en-IN")}</TD>
+                    <TD>{(s.leadtimedays || 7||7)+" days"}</TD>
                   </TR>
                 ))}
                 {!suppliers.length&&<tr><td colSpan={7} style={{padding:32,textAlign:"center",color:C.muted}}>No suppliers yet</td></tr>}
@@ -503,7 +503,7 @@ export default function Inventory() {
       {poModal&&(
         <Modal title="Create Purchase Order" onClose={()=>setPoModal(false)} wide>
           <SelectInput label="Supplier" value={poForm.supplierID} onChange={v=>setPoForm(p=>({...p,supplierID:v}))}
-            options={[{value:"",label:"Select supplier..."},...suppliers.map(s=>({value:s.SupplierID,label:s.CompanyName}))]}/>
+            options={[{value:"",label:"Select supplier..."},...suppliers.map(s=>({value:s.supplierid,label:s.companyname || s.name}))]}/>
           <div style={{fontSize:11,fontWeight:700,color:C.muted,textTransform:"uppercase",letterSpacing:".06em",marginBottom:8}}>Order Items</div>
           {poForm.items.map((item,i)=>(
             <div key={i} style={{display:"grid",gridTemplateColumns:"2fr 1fr 1fr auto",gap:8,marginBottom:8}}>
