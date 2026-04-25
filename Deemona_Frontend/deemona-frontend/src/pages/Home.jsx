@@ -1,4 +1,4 @@
-// pages/Home.jsx - Complete Amazon.in Homepage Replica
+// pages/Home.jsx - Amazon-style Homepage (uses existing Navbar)
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import axios from "axios";
@@ -6,7 +6,6 @@ import axios from "axios";
 const C = {
   orange: "#FF9900",
   dark: "#232F3E",
-  darkBlue: "#37475A",
   link: "#007185",
   text: "#0F1111",
   priceRed: "#B12704",
@@ -55,57 +54,6 @@ const Home = () => {
 
   return (
     <div style={{backgroundColor:C.bg,minHeight:"100vh"}}>
-      {/* Top Banner */}
-      <div style={{backgroundColor:C.dark,color:"#fff",padding:"6px 16px",fontSize:12}}>
-        📍 Deliver to Delhi 110001
-      </div>
-
-      {/* Header */}
-      <div style={{backgroundColor:C.dark,padding:"10px 16px",display:"flex",alignItems:"center",gap:16}}>
-        <div onClick={()=>navigate("/")} style={{cursor:"pointer",padding:"8px",fontSize:24,fontWeight:"bold",color:"#fff"}}>
-          deemona<span style={{color:C.orange}}>.in</span>
-        </div>
-
-        <div style={{cursor:"pointer",padding:"8px",color:"#fff",fontSize:12}}>
-          <div style={{opacity:0.8}}>Deliver to</div>
-          <div style={{fontWeight:"bold"}}>📍 India</div>
-        </div>
-
-        <div style={{flex:1,display:"flex"}}>
-          <select style={{padding:"10px",border:"none",borderRadius:"4px 0 0 4px",backgroundColor:"#F3F3F3",fontSize:13}}>
-            <option>All</option>
-            {categories.slice(0,10).map(c=><option key={c.categoryid}>{c.categoryname}</option>)}
-          </select>
-          <input placeholder="Search Deemona.in" style={{flex:1,padding:"10px",border:"none",fontSize:15}}/>
-          <button style={{backgroundColor:C.orange,border:"none",padding:"0 24px",borderRadius:"0 4px 4px 0",cursor:"pointer"}}>🔍</button>
-        </div>
-
-        <div onClick={()=>navigate("/login")} style={{cursor:"pointer",padding:"8px",color:"#fff",fontSize:12}}>
-          <div>Hello, sign in</div>
-          <div style={{fontWeight:"bold"}}>Account & Lists</div>
-        </div>
-
-        <div onClick={()=>navigate("/orders")} style={{cursor:"pointer",padding:"8px",color:"#fff",fontSize:12}}>
-          <div>Returns</div>
-          <div style={{fontWeight:"bold"}}>& Orders</div>
-        </div>
-
-        <div onClick={()=>navigate("/cart")} style={{cursor:"pointer",padding:"8px",display:"flex",alignItems:"center",gap:6,color:"#fff"}}>
-          <span style={{fontSize:32}}>🛒</span>
-          <span style={{fontWeight:"bold"}}>Cart</span>
-        </div>
-      </div>
-
-      {/* Nav */}
-      <div style={{backgroundColor:C.darkBlue,padding:"8px 16px",display:"flex",gap:20,overflowX:"auto",color:"#fff",fontSize:14}}>
-        <div style={{cursor:"pointer",fontWeight:"bold"}}>☰ All</div>
-        {categories.slice(0,10).map(c=>(
-          <div key={c.categoryid} onClick={()=>navigate(`/products?category=${c.categoryname}`)} style={{cursor:"pointer",whiteSpace:"nowrap"}}>
-            {c.categoryname}
-          </div>
-        ))}
-      </div>
-
       {/* Hero Carousel */}
       <div style={{position:"relative",height:600,overflow:"hidden",marginBottom:20}}>
         {banners.map((b,i)=>(
