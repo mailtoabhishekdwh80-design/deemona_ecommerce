@@ -1,294 +1,225 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { Products } from '../api/index.js';
-import './Home.css';
+﻿// pages/Home.jsx - Amazon-inspired Homepage for Deemona
+import { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
+import axios from "axios";
 
-const getImg = (p) => {
-  try {
-    const u = p.imageurls || p.ImageURLs;
-    const a = typeof u === 'string' ? JSON.parse(u) : u;
-    return Array.isArray(a) && a[0] ? a[0] : '';
-  } catch { return ''; }
-};
-const fmt = (n) => Number(n || 0).toLocaleString('en-IN');
-const disc = (p) => {
-  const m = Number(p.mrp || p.MRP || 0);
-  const pr = Number(p.price || p.Price || 0);
-  return m > pr ? Math.round((m - pr) / m * 100) : 0;
-};
-const getName = (p) => p.name || p.Name || p.ProductName || 'Product';
-const getId = (p) => p.productid || p.ProductID;
-const stars = () => {
-  const r = (Math.random() * 1.5 + 3.5).toFixed(1);
-  const full = Math.floor(r);
-  return '★'.repeat(full) + (r - full >= 0.5 ? '½' : '') + ' ' + r;
+const C = {
+  bg: "#fff",
+  text: "#0F1111",
+  primary: "#FF9900",
+  secondary: "#232F3E",
+  border: "#DDD",
+  lightGray: "#F3F3F3",
+  link: "#007185",
+  priceRed: "#B12704"
 };
 
-const BANNERS = [
-  { tag: 'MEGA DEAL DAYS', title: 'Savings Are Live', sub: 'Up to 70% off on top brands', cta: 'Shop Now', link: '/shop', bg: 'https://images.pexels.com/photos/1598507/pexels-photo-1598507.jpeg?w=1920' },
-  { tag: 'NEW ARRIVALS', title: 'Always Ready\nFor Summers', sub: 'Up to 55% off on seasonal favourites', cta: 'Explore Deals', link: '/shop', bg: 'https://images.pexels.com/photos/3184183/pexels-photo-3184183.jpeg?w=1920' },
-  { tag: 'DEEMONA BUSINESS', title: 'Get Bulk Discounts\n+ 10% Cashback', sub: 'Welcome offer for new business accounts', cta: 'Register Now', link: '/auth', bg: 'https://images.pexels.com/photos/1080696/pexels-photo-1080696.jpeg?w=1920' },
-];
-
-const CATS = [
-  { name: 'Mobiles', img: 'https://images.pexels.com/photos/607812/pexels-photo-607812.jpeg?w=100', link: '/shop?category=Mobiles' },
-  { name: 'Electronics', img: 'https://images.pexels.com/photos/1779487/pexels-photo-1779487.jpeg?w=100', link: '/shop?category=Electronics' },
-  { name: 'Fashion', img: 'https://images.pexels.com/photos/996329/pexels-photo-996329.jpeg?w=100', link: '/shop?category=Fashion' },
-  { name: 'Home', img: 'https://images.pexels.com/photos/1571460/pexels-photo-1571460.jpeg?w=100', link: '/shop?category=Home' },
-  { name: 'Books', img: 'https://images.pexels.com/photos/1370295/pexels-photo-1370295.jpeg?w=100', link: '/shop?category=Books' },
-  { name: 'Sports', img: 'https://images.pexels.com/photos/1552106/pexels-photo-1552106.jpeg?w=100', link: '/shop?category=Sports' },
-  { name: 'Beauty', img: 'https://images.pexels.com/photos/3373736/pexels-photo-3373736.jpeg?w=100', link: '/shop?category=Beauty' },
-  { name: 'Toys', img: 'https://images.pexels.com/photos/163036/mario-luigi-yoshi-nintendo-163036.jpeg?w=100', link: '/shop?category=Toys' },
-  { name: 'Grocery', img: 'https://images.pexels.com/photos/1640777/pexels-photo-1640777.jpeg?w=100', link: '/shop?category=Grocery' },
-  { name: 'Appliances', img: 'https://images.pexels.com/photos/1599791/pexels-photo-1599791.jpeg?w=100', link: '/shop?category=Appliances' },
-  { name: 'Automotive', img: 'https://images.pexels.com/photos/170811/pexels-photo-170811.jpeg?w=100', link: '/shop?category=Automotive' },
-  { name: 'Furniture', img: 'https://images.pexels.com/photos/1350789/pexels-photo-1350789.jpeg?w=100', link: '/shop?category=Furniture' },
-];
-
-export default function Home() {
-  const [products, setProducts] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [banner, setBanner] = useState(0);
+const Home = () => {
   const navigate = useNavigate();
+  const [products, setProducts] = useState([]);
+  const [categories, setCategories] = useState([]);
+  const [currentSlide, setCurrentSlide] = useState(0);
+  const [searchQuery, setSearchQuery] = useState("");
+
+  const banners = [
+    { img: "https://images.unsplash.com/photo-1607082348824-0a96f2a4b9da?w=1400&h=400&fit=crop", title: "Fashion Sale - Up to 70% Off" },
+    { img: "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=1400&h=400&fit=crop", title: "Electronics Deals" },
+    { img: "https://images.unsplash.com/photo-1560343090-f0409e92791a?w=1400&h=400&fit=crop', label: 'top_offer'}
+  ];
 
   useEffect(() => {
-    Products.list().then(res => {
-      let data = res?.data?.products || res?.products || [];
-      if (Array.isArray(data[0])) data = data[0];
-      setProducts(data);
-    }).catch(() => {}).finally(() => setLoading(false));
+    const fetchData = async () => {
+      try {
+        const [prods, cats] = await Promise.all([
+          axios.get(`${import.meta.env.VITE_API_URL}/products?limit=12`),
+          axios.get(`${import.meta.env.VITE_API_URL}/categories`)
+        ]);
+        setProducts(prods.data?.data || []);
+        setCategories(cats.data?.data?.slice(0, 8) || []);
+      } catch (err) {
+        console.error(err);
+      }
+    };
+    fetchData();
 
-    const t = setInterval(() => setBanner(b => (b + 1) % BANNERS.length), 5000);
-    return () => clearInterval(t);
+    const interval = setInterval(() => {
+      setCurrentSlide(prev => (prev + 1) % banners.length);
+    }, 5000);
+    return () => clearInterval(interval);
   }, []);
 
-  const discounted = products.filter(p => disc(p) >= 10);
-  const featured   = products.filter(p => disc(p) >= 15).slice(0, 20);
-  const deals      = discounted.slice(0, 10);
-  const section1   = products.slice(0, 4);
-  const section2   = products.slice(4, 8);
-  const section3   = products.slice(8, 12);
-  const section4   = products.slice(12, 16);
-  const hscroll1   = products.slice(0, 20);
-  const hscroll2   = products.slice(20, 40);
-  const hscroll3   = products.slice(5, 25);
+  const handleSearch = (e) => {
+    e.preventDefault();
+    if (searchQuery.trim()) navigate(`/products?search=${searchQuery}`);
+  };
 
   return (
-    <div className="amz-home">
+    <div style={{minHeight:"100vh",backgroundColor:C.lightGray}}>
+      {/* Top Delivery Banner */}
+      <div style={{backgroundColor:C.secondary,color:"#fff",padding:"8px 20px",fontSize:14}}>
+        <span>📍 Deliver to Delhi 110001</span>
+      </div>
 
-      {/* HERO BANNER */}
-      <div className="amz-hero">
-        {BANNERS.map((b, i) => (
-          <div key={i} className={'amz-hero-slide' + (i === banner ? ' active' : '')}
-            style={{ backgroundImage: 'url(' + b.bg + ')' }}>
-            <div className="amz-hero-gradient" />
+      {/* Header */}
+      <header style={{backgroundColor:C.secondary,padding:"12px 20px",display:"flex",alignItems:"center",gap:20}}>
+        <div style={{fontSize:28,fontWeight:"bold",color:"#fff",cursor:"pointer"}} onClick={()=>navigate("/")}>
+          deemona<span style={{color:C.primary}}>.in</span>
+        </div>
+        
+        <form onSubmit={handleSearch} style={{flex:1,maxWidth:900,display:"flex"}}>
+          <input 
+            value={searchQuery}
+            onChange={(e)=>setSearchQuery(e.target.value)}
+            placeholder="Search for products, brands and more"
+            style={{flex:1,padding:"10px 16px",border:"none",borderRadius:"4px 0 0 4px",fontSize:15}}
+          />
+          <button type="submit" style={{backgroundColor:C.primary,border:"none",padding:"0 20px",borderRadius:"0 4px 4px 0",cursor:"pointer"}}>
+            <span style={{fontSize:20}}>🔍</span>
+          </button>
+        </form>
+
+        <div style={{display:"flex",gap:24,color:"#fff",fontSize:14}}>
+          <div onClick={()=>navigate("/login")} style={{cursor:"pointer"}}>
+            <div style={{fontSize:12}}>Hello, sign in</div>
+            <div style={{fontWeight:"bold"}}>Account & Lists</div>
+          </div>
+          <div onClick={()=>navigate("/orders")} style={{cursor:"pointer"}}>
+            <div style={{fontSize:12}}>Returns</div>
+            <div style={{fontWeight:"bold"}}>& Orders</div>
+          </div>
+          <div onClick={()=>navigate("/cart")} style={{cursor:"pointer",display:"flex",alignItems:"center",gap:8}}>
+            <span style={{fontSize:28}}>🛒</span>
+            <span style={{fontWeight:"bold"}}>Cart</span>
+          </div>
+        </div>
+      </header>
+
+      {/* Navigation Bar */}
+      <nav style={{backgroundColor:"#37475A",padding:"10px 20px",display:"flex",gap:24,color:"#fff",fontSize:14,overflowX:"auto"}}>
+        <span style={{cursor:"pointer",fontWeight:"bold"}}>☰ All</span>
+        {categories.map(cat => (
+          <span key={cat.categoryid} onClick={()=>navigate(`/products?category=${cat.categoryname}`)} style={{cursor:"pointer",whiteSpace:"nowrap"}}>
+            {cat.categoryname}
+          </span>
+        ))}
+        <span style={{color:C.primary,marginLeft:"auto"}}>Today's Deals</span>
+      </nav>
+
+      {/* Hero Carousel */}
+      <div style={{position:"relative",height:400,overflow:"hidden"}}>
+        {banners.map((banner, i) => (
+          <div key={i} style={{
+            position:"absolute",
+            top:0,
+            left:0,
+            width:"100%",
+            height:"100%",
+            backgroundImage:`linear-gradient(to bottom, transparent 50%, ${C.lightGray}), url(${banner.img})`,
+            backgroundSize:"cover",
+            backgroundPosition:"center",
+            opacity: i === currentSlide ? 1 : 0,
+            transition:"opacity 1s"
+          }}>
+            <div style={{position:"absolute",bottom:60,left:40,color:"#fff",fontSize:32,fontWeight:"bold",textShadow:"2px 2px 4px rgba(0,0,0,0.5)"}}>
+              {banner.title}
+            </div>
           </div>
         ))}
-        <div className="amz-hero-content">
-          <span className="amz-hero-tag">{BANNERS[banner].tag}</span>
-          <h1 className="amz-hero-title">{BANNERS[banner].title}</h1>
-          <p className="amz-hero-sub">{BANNERS[banner].sub}</p>
-          <Link to={BANNERS[banner].link} className="amz-hero-cta">{BANNERS[banner].cta}</Link>
-        </div>
-        <button className="amz-hero-arrow left" onClick={() => setBanner(b => (b - 1 + BANNERS.length) % BANNERS.length)}>&#8249;</button>
-        <button className="amz-hero-arrow right" onClick={() => setBanner(b => (b + 1) % BANNERS.length)}>&#8250;</button>
-        <div className="amz-hero-dots">
-          {BANNERS.map((_, i) => (
-            <button key={i} className={'amz-hero-dot' + (i === banner ? ' active' : '')} onClick={() => setBanner(i)} />
+        <div style={{position:"absolute",bottom:20,left:"50%",transform:"translateX(-50%)",display:"flex",gap:8}}>
+          {banners.map((_,i)=>(
+            <div key={i} onClick={()=>setCurrentSlide(i)} style={{
+              width:10,height:10,borderRadius:"50%",
+              backgroundColor: i===currentSlide ? C.primary : "#fff",
+              cursor:"pointer",opacity:0.8
+            }}/>
           ))}
         </div>
       </div>
 
-      <div className="amz-body">
-
-        {/* CATEGORY SHORTCUTS */}
-        <div className="amz-cats">
-          {CATS.map(c => (
-            <Link key={c.name} to={c.link} className="amz-cat-chip">
-              <img src={c.img} alt={c.name} onError={e => e.target.src='https://via.placeholder.com/48'} />
-              <span>{c.name}</span>
-            </Link>
+      {/* Product Grid Sections */}
+      <div style={{maxWidth:1500,margin:"-100px auto 0",padding:"0 20px 40px",position:"relative"}}>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit, minmax(280px, 1fr))",gap:20,marginBottom:40}}>
+          {["Top Deals", "Fashion", "Electronics", "Home & Kitchen"].map((title, idx) => (
+            <div key={idx} style={{backgroundColor:"#fff",padding:20,borderRadius:4}}>
+              <h3 style={{fontSize:21,fontWeight:"bold",marginBottom:16}}>{title}</h3>
+              <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>
+                {products.slice(idx*4, idx*4+4).map(p => (
+                  <div key={p.productid} onClick={()=>navigate(`/products/${p.productid}`)} style={{cursor:"pointer"}}>
+                    <img src={p.imageurl || "https://via.placeholder.com/150"} alt={p.name} style={{width:"100%",aspectRatio:"1",objectFit:"cover",borderRadius:4}}/>
+                    <div style={{fontSize:12,marginTop:8,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{p.name}</div>
+                  </div>
+                ))}
+              </div>
+              <div style={{marginTop:16,color:C.link,fontSize:13,cursor:"pointer"}}>See more</div>
+            </div>
           ))}
         </div>
 
-        {/* 4 COLUMN CARDS ROW 1 */}
-        <div className="amz-grid4">
-          <CardSection title="Deals related to items you've saved" products={section1} link="/shop" linkText="See all deals" />
-          <CardSection title="Keep shopping for" products={section2} link="/shop" linkText="View browsing history" />
-          <CardSection title="Top picks for you" products={section3} link="/shop" linkText="See more" />
-          <div className="amz-promo-card">
-            <div>
-              <h3>Get bulk discounts + 10%</h3>
-              <p>Welcome cashback with Deemona Business for your organisation</p>
-            </div>
-            <Link to="/auth" className="amz-promo-btn">Register now &#8250;</Link>
-          </div>
-        </div>
-
-        {/* DEALS OF THE DAY */}
-        {deals.length > 0 && (
-          <div className="amz-deals-banner">
-            <div style={{ display:'flex', justifyContent:'space-between', alignItems:'baseline', marginBottom:14 }}>
-              <div>
-                <div className="amz-deals-title">Deals of the Day</div>
-                <div className="amz-deals-sub">Ends in 08:42:15 &#9201;</div>
+        {/* Full Product List */}
+        <div style={{backgroundColor:"#fff",padding:"20px",borderRadius:4}}>
+          <h2 style={{fontSize:24,fontWeight:"bold",marginBottom:20}}>Recommended for you</h2>
+          <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill, minmax(200px, 1fr))",gap:20}}>
+            {products.map(p => (
+              <div key={p.productid} onClick={()=>navigate(`/products/${p.productid}`)} style={{cursor:"pointer"}}>
+                <img src={p.imageurl || "https://via.placeholder.com/200"} alt={p.name} style={{width:"100%",aspectRatio:"1",objectFit:"cover",borderRadius:4,marginBottom:8}}/>
+                <div style={{fontSize:14,marginBottom:4,overflow:"hidden",textOverflow:"ellipsis",display:"-webkit-box",WebkitLineClamp:2,WebkitBoxOrient:"vertical"}}>{p.name}</div>
+                <div style={{display:"flex",alignItems:"baseline",gap:8,marginBottom:4}}>
+                  <span style={{color:C.priceRed,fontSize:18,fontWeight:"bold"}}>₹{p.price}</span>
+                  {p.originalprice && p.originalprice > p.price && (
+                    <>
+                      <span style={{color:"#565959",fontSize:14,textDecoration:"line-through"}}>₹{p.originalprice}</span>
+                      <span style={{color:C.priceRed,fontSize:13}}>-{Math.round((1-p.price/p.originalprice)*100)}%</span>
+                    </>
+                  )}
+                </div>
+                <div style={{fontSize:12,color:"#007600"}}>FREE Delivery</div>
               </div>
-              <Link to="/shop" className="amz-see-more" style={{ fontSize:14 }}>See all deals &#8250;</Link>
-            </div>
-            <div className="amz-deals-grid">
-              {deals.map(p => (
-                <Link key={getId(p)} to={'/product/' + getId(p)} className="amz-deal-item">
-                  <div className="amz-deal-img-wrap">
-                    <img src={getImg(p)} alt={getName(p)} className="amz-deal-img"
-                      onError={e => e.target.src='https://images.pexels.com/photos/1571460/pexels-photo-1571460.jpeg?w=300'} />
-                    {disc(p) > 0 && <div className="amz-deal-badge">Up to {disc(p)}% off</div>}
-                  </div>
-                  <p className="amz-deal-name">{getName(p)}</p>
-                  <p className="amz-deal-price">&#8377;{fmt(p.price || p.Price)}</p>
-                </Link>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* HORIZONTAL SCROLL 1 */}
-        <HScroll title="Customer's most loved picks" products={hscroll1} link="/shop" linkText="See all" />
-
-        {/* 4 COLUMN CARDS ROW 2 */}
-        <div className="amz-grid4">
-          <CardSection title="Continue shopping for" products={section4} link="/shop" linkText="See more" />
-          <CardSection title="Related to items viewed" products={section1} link="/shop" linkText="See more" />
-          <div className="amz-cat-section" style={{ padding:18, background:'#fff', borderRadius:8, gridColumn:'span 2' }}>
-            <h2 className="amz-card-title">Appliances for your home | Up to 55% off</h2>
-            <div className="amz-cat-tiles">
-              {[
-                { title:'Air conditioners', img:'https://images.pexels.com/photos/1599791/pexels-photo-1599791.jpeg?w=300', link:'/shop?category=Appliances' },
-                { title:'Refrigerators', img:'https://images.pexels.com/photos/2343468/pexels-photo-2343468.jpeg?w=300', link:'/shop?category=Appliances' },
-                { title:'Washing machines', img:'https://images.pexels.com/photos/5591581/pexels-photo-5591581.jpeg?w=300', link:'/shop?category=Appliances' },
-                { title:'Microwaves', img:'https://images.pexels.com/photos/3964736/pexels-photo-3964736.jpeg?w=300', link:'/shop?category=Appliances' },
-              ].map(c => (
-                <Link key={c.title} to={c.link} className="amz-cat-tile">
-                  <img src={c.img} alt={c.title} onError={e => e.target.src='https://via.placeholder.com/200'} />
-                  <p>{c.title}</p>
-                </Link>
-              ))}
-            </div>
-            <Link to="/shop?category=Appliances" className="amz-see-more">See more</Link>
-          </div>
-        </div>
-
-        {/* HORIZONTAL SCROLL 2 */}
-        <HScroll title="Deals related to items you've viewed" products={hscroll2} link="/shop" linkText="View history" />
-
-        {/* AUDIO SECTION */}
-        <div className="amz-cat-section">
-          <div style={{ display:'flex', justifyContent:'space-between', alignItems:'baseline', marginBottom:14 }}>
-            <h2 className="amz-card-title" style={{ margin:0 }}>Up to 40% off | Headphones &amp; earbuds</h2>
-            <Link to="/shop?category=Audio" className="amz-see-more" style={{ fontSize:14 }}>See all offers &#8250;</Link>
-          </div>
-          <div className="amz-cat-tiles">
-            {[
-              { title:'Headphones', img:'https://images.pexels.com/photos/3394650/pexels-photo-3394650.jpeg?w=300', link:'/shop?category=Audio' },
-              { title:'Earbuds', img:'https://images.pexels.com/photos/3825517/pexels-photo-3825517.jpeg?w=300', link:'/shop?category=Audio' },
-              { title:'Bluetooth Speakers', img:'https://images.pexels.com/photos/1279365/pexels-photo-1279365.jpeg?w=300', link:'/shop?category=Audio' },
-              { title:'Soundbars', img:'https://images.pexels.com/photos/6894388/pexels-photo-6894388.jpeg?w=300', link:'/shop?category=Audio' },
-            ].map(c => (
-              <Link key={c.title} to={c.link} className="amz-cat-tile">
-                <img src={c.img} alt={c.title} onError={e => e.target.src='https://via.placeholder.com/200'} />
-                <p>{c.title}</p>
-              </Link>
             ))}
           </div>
         </div>
+      </div>
 
-        {/* HORIZONTAL SCROLL 3 */}
-        <HScroll title="Pick up where you left off" products={hscroll3} link="/shop" linkText="See more" />
-
-        {/* 4 COLUMN CARDS ROW 3 */}
-        <div className="amz-grid4">
-          <CardSection title="Buy again" products={section2} link="/orders" linkText="More in Buy Again" />
-          <CardSection title="Explore more" products={section3} link="/shop" linkText="See more" />
-          <CardSection title="Inspired by your wishlist" products={section4} link="/shop" linkText="See more" />
-          <div className="amz-promo-card" style={{ background:'linear-gradient(135deg, #7B1FA2, #AB47BC)' }}>
-            <div>
-              <h3>Deemona Prime</h3>
-              <p>Free delivery, exclusive deals, and much more. Start your 30-day free trial today!</p>
+      {/* Footer */}
+      <footer style={{backgroundColor:C.secondary,color:"#fff",padding:"40px 20px",marginTop:40}}>
+        <div style={{maxWidth:1200,margin:"0 auto",display:"grid",gridTemplateColumns:"repeat(auto-fit, minmax(200px, 1fr))",gap:30}}>
+          <div>
+            <h4 style={{marginBottom:12,fontSize:16,fontWeight:"bold"}}>Get to Know Us</h4>
+            <div style={{fontSize:14,lineHeight:2,color:"#DDD"}}>
+              <div style={{cursor:"pointer"}}>About Us</div>
+              <div style={{cursor:"pointer"}}>Careers</div>
+              <div style={{cursor:"pointer"}}>Press Releases</div>
             </div>
-            <Link to="/auth" className="amz-promo-btn">Try Prime Free &#8250;</Link>
+          </div>
+          <div>
+            <h4 style={{marginBottom:12,fontSize:16,fontWeight:"bold"}}>Connect with Us</h4>
+            <div style={{fontSize:14,lineHeight:2,color:"#DDD"}}>
+              <div style={{cursor:"pointer"}}>Facebook</div>
+              <div style={{cursor:"pointer"}}>Twitter</div>
+              <div style={{cursor:"pointer"}}>Instagram</div>
+            </div>
+          </div>
+          <div>
+            <h4 style={{marginBottom:12,fontSize:16,fontWeight:"bold"}}>Make Money with Us</h4>
+            <div style={{fontSize:14,lineHeight:2,color:"#DDD"}}>
+              <div style={{cursor:"pointer"}}>Sell on Deemona</div>
+              <div style={{cursor:"pointer"}}>Become an Affiliate</div>
+            </div>
+          </div>
+          <div>
+            <h4 style={{marginBottom:12,fontSize:16,fontWeight:"bold"}}>Let Us Help You</h4>
+            <div style={{fontSize:14,lineHeight:2,color:"#DDD"}}>
+              <div style={{cursor:"pointer"}} onClick={()=>navigate("/orders")}>Your Orders</div>
+              <div style={{cursor:"pointer"}}>Returns Centre</div>
+              <div style={{cursor:"pointer"}}>Help</div>
+            </div>
           </div>
         </div>
-
-        {/* FEATURED PRODUCTS - Full width scroll */}
-        {featured.length > 0 && <HScroll title="Recommended for you" products={featured} link="/shop" linkText="See all recommendations" />}
-
-      </div>
-
-      {/* BACK TO TOP */}
-      <div className="amz-back-top" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>
-        Back to top
-      </div>
-      <div className="amz-footer-strip">
-        <Link to="/legal/terms">Conditions of Use</Link>
-        <Link to="/legal/privacy">Privacy Notice</Link>
-        <Link to="/legal/aup">Acceptable Use</Link>
-        <span style={{ opacity:0.6 }}>&#169; 2026 Deemona Commerce Private Limited</span>
-      </div>
-
-    </div>
-  );
-}
-
-/* ── CARD SECTION (2x2 grid) ── */
-function CardSection({ title, products, link, linkText }) {
-  return (
-    <div className="amz-card">
-      <h2 className="amz-card-title">{title}</h2>
-      <div className="amz-card-grid">
-        {products.slice(0, 4).map(p => (
-          <Link key={getId(p)} to={'/product/' + getId(p)} className="amz-card-item">
-            <img src={getImg(p)} alt={getName(p)}
-              onError={e => e.target.src='https://images.pexels.com/photos/1571460/pexels-photo-1571460.jpeg?w=200'} />
-            <span>{getName(p).substring(0, 35)}{getName(p).length > 35 ? '...' : ''}</span>
-          </Link>
-        ))}
-      </div>
-      <Link to={link} className="amz-see-more">{linkText} &#8250;</Link>
-    </div>
-  );
-}
-
-/* ── HORIZONTAL SCROLL SECTION ── */
-function HScroll({ title, products, link, linkText }) {
-  const ref = useRef(null);
-  const scroll = d => ref.current?.scrollBy({ left: d * 320, behavior: 'smooth' });
-  return (
-    <div className="amz-hscroll-section">
-      <div className="amz-hscroll-header">
-        <h2 className="amz-hscroll-title">{title}</h2>
-        <Link to={link} className="amz-see-more" style={{ fontSize:14 }}>{linkText} &#8250;</Link>
-      </div>
-      <div className="amz-hscroll-wrap">
-        <button className="amz-scroll-btn left" onClick={() => scroll(-1)}>&#8249;</button>
-        <div className="amz-hscroll-track" ref={ref}>
-          {products.map(p => (
-            <Link key={getId(p)} to={'/product/' + getId(p)} className="amz-prod-card">
-              <div className="amz-prod-img-wrap">
-                {disc(p) > 0 && <span className="amz-prod-badge">-{disc(p)}%</span>}
-                <img src={getImg(p)} alt={getName(p)} className="amz-prod-img"
-                  onError={e => e.target.src='https://images.pexels.com/photos/1571460/pexels-photo-1571460.jpeg?w=300'} />
-              </div>
-              <div className="amz-stars">&#9733;&#9733;&#9733;&#9733;&#9734;</div>
-              <p className="amz-prod-name">{getName(p)}</p>
-              <p className="amz-prod-price">&#8377;{fmt(p.price || p.Price)}</p>
-              {disc(p) > 0 && <p className="amz-prod-disc">{disc(p)}% off</p>}
-              {(p.mrp || p.MRP) > (p.price || p.Price) && (
-                <p className="amz-prod-mrp">M.R.P: &#8377;{fmt(p.mrp || p.MRP)}</p>
-              )}
-            </Link>
-          ))}
+        <div style={{textAlign:"center",marginTop:40,paddingTop:20,borderTop:"1px solid #555",fontSize:13,color:"#DDD"}}>
+          © 2026 Deemona.in - All Rights Reserved
         </div>
-        <button className="amz-scroll-btn right" onClick={() => scroll(1)}>&#8250;</button>
-      </div>
+      </footer>
     </div>
   );
-}
+};
+
+export default Home;
