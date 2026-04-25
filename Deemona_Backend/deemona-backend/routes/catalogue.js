@@ -329,13 +329,13 @@ router.get('/inventory/alerts', authenticate, adminOnly, wrap(async (req,res) =>
 
 router.get('/inventory/suppliers/all', authenticate, adminOnly, wrap(async (req,res) => {
   const [rows] = await pool.execute(`
-    SELECT s.supplierid, s.companyname, s.contactemail, s.city, s.leadtimedays,
+    SELECT s.supplierid, s.name AS companyname, s.email AS contactemail, s.city,
            COUNT(p.productid) AS activeproducts
     FROM suppliers s
     LEFT JOIN products p ON p.supplierid = s.supplierid AND p.isactive = true
     WHERE s.isactive = true
-    GROUP BY s.supplierid, s.companyname, s.contactemail, s.city, s.leadtimedays
-    ORDER BY s.companyname ASC
+    GROUP BY s.supplierid, s.name, s.email, s.city
+    ORDER BY s.name ASC
   `);
   const actualRows = Array.isArray(rows[0]) ? rows[0] : rows;
   ok(res, actualRows);
@@ -344,9 +344,9 @@ router.get('/inventory/suppliers/all', authenticate, adminOnly, wrap(async (req,
 router.post('/inventory/suppliers', authenticate, adminOnly, wrap(async (req,res) => {
   const { companyName, contactEmail, city, gstNumber, leadTimeDays } = req.body;
   const [result] = await pool.execute(
-    `INSERT INTO suppliers(companyname, contactemail, city, gstnumber, leadtimedays)
-     VALUES(?, ?, ?, ?, ?) RETURNING supplierid`,
-    [companyName, contactEmail || null, city || null, gstNumber || null, leadTimeDays || 7]
+    `INSERT INTO suppliers(name, email, city, phone, address, country)
+     VALUES(?, ?, ?, ?, ?, ?) RETURNING supplierid`,
+    [companyName, contactEmail || null, city || null, null, null, 'India']
   );
   const row = Array.isArray(result[0]) ? result[0][0] : result[0];
   ok(res, { supplierid: row?.supplierid });
