@@ -343,13 +343,12 @@ router.get('/inventory/suppliers/all', authenticate, adminOnly, wrap(async (req,
 
 router.post('/inventory/suppliers', authenticate, adminOnly, wrap(async (req,res) => {
   const { companyName, contactEmail, city, gstNumber, leadTimeDays } = req.body;
-  const [result] = await pool.execute(
-    `INSERT INTO suppliers(name, email, city, phone, address, country)
-     VALUES(?, ?, ?, ?, ?, ?) RETURNING supplierid`,
-    [companyName, contactEmail || null, city || null, null, null, 'India']
+  await pool.execute(
+    `INSERT INTO suppliers(name, email, city, phone, address, country, isactive)
+     VALUES(?, ?, ?, ?, ?, ?, ?)`,
+    [companyName, contactEmail || null, city || null, null, null, 'India', true]
   );
-  const row = Array.isArray(result[0]) ? result[0][0] : result[0];
-  ok(res, { supplierid: row?.supplierid });
+  ok(res, { success: true, message: 'Supplier created' });
 }));
 
 router.get('/inventory/purchase-orders', authenticate, adminOnly, wrap(async (req,res) => {
