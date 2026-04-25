@@ -34,8 +34,12 @@ const Home = () => {
           axios.get(`${import.meta.env.VITE_API_URL}/products?limit=12`),
           axios.get(`${import.meta.env.VITE_API_URL}/categories`)
         ]);
-        setProducts(prods.data?.data || []);
-        setCategories(cats.data?.data?.slice(0, 8) || []);
+        const prodsData = prods.data?.data || prods.data || [];
+        const actualProds = Array.isArray(prodsData) ? prodsData : (Array.isArray(prodsData[0]) ? prodsData[0] : []);
+        setProducts(actualProds);
+        const catsData = cats.data?.data || cats.data || [];
+        const actualCats = Array.isArray(catsData) ? catsData : (Array.isArray(catsData[0]) ? catsData[0] : []);
+        setCategories(actualCats.slice(0, 8));
       } catch (err) {
         console.error(err);
       }
