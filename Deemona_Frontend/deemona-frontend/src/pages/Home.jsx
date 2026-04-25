@@ -1,13 +1,11 @@
-// pages/Home.jsx - Amazon-style Homepage (uses existing Navbar)
+﻿// pages/Home.jsx - Amazon-style Homepage (uses existing Navbar)
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import axios from "axios";
 
 const C = {
   orange: "#FF9900",
-  dark: "#232F3E",
   link: "#007185",
-  text: "#0F1111",
   priceRed: "#B12704",
   bg: "#EAEDED"
 };
@@ -54,7 +52,7 @@ const Home = () => {
 
   return (
     <div style={{backgroundColor:C.bg,minHeight:"100vh"}}>
-      {/* Hero Carousel */}
+      {/* Hero Carousel - NO HEADER ABOVE THIS */}
       <div style={{position:"relative",height:600,overflow:"hidden",marginBottom:20}}>
         {banners.map((b,i)=>(
           <div key={i} style={{
@@ -135,7 +133,7 @@ const Home = () => {
 
         {/* Full Grid - Recommended */}
         <div style={{backgroundColor:"#fff",padding:20,borderRadius:4}}>
-          <h2 style={{fontSize:24,fontWeight:"700",marginBottom:20}}>Recommended for you based on browsing history</h2>
+          <h2 style={{fontSize:24,fontWeight:"700",marginBottom:20}}>Recommended for you</h2>
           <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill, minmax(180px, 1fr))",gap:16}}>
             {products.map(p=>(
               <div key={p.productid} onClick={()=>navigate(`/products/${p.productid}`)} style={{cursor:"pointer"}}>
@@ -146,46 +144,6 @@ const Home = () => {
               </div>
             ))}
           </div>
-        </div>
-      </div>
-
-      {/* Footer */}
-      <div style={{backgroundColor:C.darkBlue,color:"#fff",padding:"40px 16px",marginTop:40}}>
-        <div style={{maxWidth:1200,margin:"0 auto",display:"grid",gridTemplateColumns:"repeat(4, 1fr)",gap:30,marginBottom:40}}>
-          <div>
-            <h4 style={{marginBottom:12,fontSize:16,fontWeight:"bold"}}>Get to Know Us</h4>
-            <div style={{fontSize:14,lineHeight:2,color:"#DDD"}}>
-              <div style={{cursor:"pointer"}}>About Us</div>
-              <div style={{cursor:"pointer"}}>Careers</div>
-              <div style={{cursor:"pointer"}}>Press Releases</div>
-            </div>
-          </div>
-          <div>
-            <h4 style={{marginBottom:12,fontSize:16,fontWeight:"bold"}}>Connect with Us</h4>
-            <div style={{fontSize:14,lineHeight:2,color:"#DDD"}}>
-              <div style={{cursor:"pointer"}}>Facebook</div>
-              <div style={{cursor:"pointer"}}>Twitter</div>
-              <div style={{cursor:"pointer"}}>Instagram</div>
-            </div>
-          </div>
-          <div>
-            <h4 style={{marginBottom:12,fontSize:16,fontWeight:"bold"}}>Make Money with Us</h4>
-            <div style={{fontSize:14,lineHeight:2,color:"#DDD"}}>
-              <div style={{cursor:"pointer"}}>Sell on Deemona</div>
-              <div style={{cursor:"pointer"}}>Become an Affiliate</div>
-            </div>
-          </div>
-          <div>
-            <h4 style={{marginBottom:12,fontSize:16,fontWeight:"bold"}}>Let Us Help You</h4>
-            <div style={{fontSize:14,lineHeight:2,color:"#DDD"}}>
-              <div onClick={()=>navigate("/orders")} style={{cursor:"pointer"}}>Your Orders</div>
-              <div style={{cursor:"pointer"}}>Returns Centre</div>
-              <div style={{cursor:"pointer"}}>Help</div>
-            </div>
-          </div>
-        </div>
-        <div style={{textAlign:"center",paddingTop:20,borderTop:"1px solid #555",fontSize:13,color:"#DDD"}}>
-          © 2026 Deemona.in - All Rights Reserved
         </div>
       </div>
     </div>
