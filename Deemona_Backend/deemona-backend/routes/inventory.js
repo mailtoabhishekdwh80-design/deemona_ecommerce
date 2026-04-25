@@ -387,10 +387,10 @@ router.post('/suppliers', authenticate, adminOnly,
     } = req.body;
 
     const [result] = await pool.execute(`
-      INSERT INTO Suppliers
-        (CompanyName, ContactName, ContactEmail, ContactPhone,
-         Address, City, State, Country, GSTNumber,
-         PaymentTerms, LeadTimeDays, Notes, IsActive)
+      INSERT INTO suppliers
+        (name, email, phone, address, city, country, isactive)
+      VALUES (?,?,?,?,?,?,?)
+    `, [companyName, contactEmail||null, contactPhone||null, address||null, city||null, country, true]);
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,1)
     `, [companyName, contactName||null, contactEmail||null, contactPhone||null,
         address||null, city||null, state||null, country, gstNumber||null,
