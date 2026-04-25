@@ -373,7 +373,7 @@ export default function Inventory() {
                     <TD bold color={C.text}>{s.companyname || s.name}</TD>
                     <TD>{s.city||"—"}</TD>
                     <TD color={C.blue}>{s.contactemail || s.email||"—"}</TD>
-                    <TD>{s.ProductCount||0}</TD>
+                    <TD>{s.productcount || s.activeproducts || 0}</TD>
                     <TD>{Number(s.totalstock || 0||0).toLocaleString("en-IN")}</TD>
                     <TD color={C.teal} bold>{"Rs."+Number(s.totalstock || 0Value||0).toLocaleString("en-IN")}</TD>
                     <TD>{(s.leadtimedays || 7||7)+" days"}</TD>
