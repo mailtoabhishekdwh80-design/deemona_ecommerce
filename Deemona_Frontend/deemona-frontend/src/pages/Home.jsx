@@ -22,11 +22,9 @@ const Home = () => {
         const res = await axios.get(`${import.meta.env.VITE_API_URL}/products?limit=16`);
         console.log("Products response:", res.data);
         
-        const prodsData = res.data?.data || res.data || [];
-        const actualProds = Array.isArray(prodsData) ? prodsData : (Array.isArray(prodsData[0]) ? prodsData[0] : []);
-        
-        console.log("Processed products:", actualProds.length, actualProds);
-        setProducts(actualProds);
+        const prodsData = res.data?.data?.products || res.data?.products || [];
+        console.log("Processed products:", prodsData.length, prodsData);
+        setProducts(prodsData);
         setLoading(false);
       } catch (err) {
         console.error("Error fetching products:", err);
@@ -150,7 +148,7 @@ const Home = () => {
               >
                 <div style={{position:"relative",paddingTop:"100%",backgroundColor:"#f9f9f9"}}>
                   <img 
-                    src={p.imageurl || "https://via.placeholder.com/300"} 
+                    src={p.imageurls ? JSON.parse(p.imageurls)[0] : (p.imageurl || "https://via.placeholder.com/300")} 
                     alt={p.name}
                     style={{
                       position:"absolute",
