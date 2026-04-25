@@ -24,7 +24,7 @@ const Home = () => {
   const banners = [
     { img: "https://images.unsplash.com/photo-1607082348824-0a96f2a4b9da?w=1400&h=400&fit=crop", title: "Fashion Sale - Up to 70% Off" },
     { img: "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=1400&h=400&fit=crop", title: "Electronics Deals" },
-    { img: "https://images.unsplash.com/photo-1560343090-f0409e92791a?w=1400&h=400&fit=crop', label: 'top_offer'}
+    { img: "https://images.unsplash.com/photo-1560343090-f0409e92791a?w=1400&h=400&fit=crop", title: "Home Appliances" }
   ];
 
   useEffect(() => {
