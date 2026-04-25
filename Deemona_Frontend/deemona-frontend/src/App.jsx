@@ -9,6 +9,7 @@ import { useAuth } from './context/AuthContext.jsx';
 const Home        = lazy(() => import('./pages/Home.jsx'));
 const Shop        = lazy(() => import('./pages/Shop.jsx'));
 const Product     = lazy(() => import('./pages/Product.jsx'));
+const ProductDetail = lazy(() => import('./pages/ProductDetail.jsx'));
 const Cart        = lazy(() => import('./pages/Cart.jsx'));
 const Checkout    = lazy(() => import('./pages/Checkout.jsx'));
 const Auth        = lazy(() => import('./pages/Auth.jsx'));
@@ -69,6 +70,7 @@ export default function App() {
             <Route path="/shop"         element={<Shop />} />
             <Route path="/shop/:category" element={<Shop />} />
             <Route path="/product/:id"  element={<Product />} />
+            <Route path="/products/:id"  element={<ProductDetail />} />
             <Route path="/search"       element={<Shop />} />
 
             {/* Auth */}
