@@ -1,5 +1,5 @@
-﻿// pages/Home.jsx - Amazon-style Homepage (uses existing Navbar)
-import { useState, useEffect } from "react";
+﻿// pages/Home.jsx - Amazon-style Homepage with Arrow Scroll
+import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import axios from "axios";
 
@@ -8,6 +8,91 @@ const C = {
   link: "#007185",
   priceRed: "#B12704",
   bg: "#EAEDED"
+};
+
+const ScrollSection = ({ title, products, navigate }) => {
+  const scrollRef = useRef(null);
+
+  const scroll = (direction) => {
+    if (scrollRef.current) {
+      const scrollAmount = direction === 'left' ? -400 : 400;
+      scrollRef.current.scrollBy({ left: scrollAmount, behavior: 'smooth' });
+    }
+  };
+
+  const ProductCard = ({p}) => (
+    <div onClick={() => navigate(`/products/${p.productid}`)} style={{minWidth:200,cursor:"pointer",marginRight:16,flexShrink:0}}>
+      <img src={p.imageurls?JSON.parse(p.imageurls)[0]:"https://via.placeholder.com/200"} style={{width:200,height:200,objectFit:"cover",borderRadius:4}}/>
+      <div style={{fontSize:14,marginTop:8,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{p.name}</div>
+      <div style={{color:C.priceRed,fontSize:18,fontWeight:"bold",marginTop:4}}>₹{p.price}</div>
+    </div>
+  );
+
+  return (
+    <div style={{backgroundColor:"#fff",padding:20,marginBottom:20,borderRadius:4,position:"relative"}}>
+      <h2 style={{fontSize:24,fontWeight:"700",marginBottom:16}}>{title}</h2>
+      
+      {/* Left Arrow */}
+      <button 
+        onClick={() => scroll('left')}
+        style={{
+          position:"absolute",
+          left:8,
+          top:"50%",
+          transform:"translateY(-50%)",
+          backgroundColor:"#fff",
+          border:"1px solid #ddd",
+          borderRadius:"50%",
+          width:48,
+          height:48,
+          fontSize:24,
+          cursor:"pointer",
+          boxShadow:"0 2px 8px rgba(0,0,0,0.15)",
+          zIndex:10,
+          display:"flex",
+          alignItems:"center",
+          justifyContent:"center"
+        }}
+        onMouseEnter={(e) => e.target.style.backgroundColor = "#f7f7f7"}
+        onMouseLeave={(e) => e.target.style.backgroundColor = "#fff"}
+      >
+        ‹
+      </button>
+
+      {/* Products Container */}
+      <div ref={scrollRef} style={{display:"flex",overflowX:"auto",paddingBottom:8,scrollbarWidth:"none",msOverflowStyle:"none"}}>
+        <style>{`div::-webkit-scrollbar { display: none; }`}</style>
+        {products.map(p => <ProductCard key={p.productid} p={p}/>)}
+      </div>
+
+      {/* Right Arrow */}
+      <button 
+        onClick={() => scroll('right')}
+        style={{
+          position:"absolute",
+          right:8,
+          top:"50%",
+          transform:"translateY(-50%)",
+          backgroundColor:"#fff",
+          border:"1px solid #ddd",
+          borderRadius:"50%",
+          width:48,
+          height:48,
+          fontSize:24,
+          cursor:"pointer",
+          boxShadow:"0 2px 8px rgba(0,0,0,0.15)",
+          zIndex:10,
+          display:"flex",
+          alignItems:"center",
+          justifyContent:"center"
+        }}
+        onMouseEnter={(e) => e.target.style.backgroundColor = "#f7f7f7"}
+        onMouseLeave={(e) => e.target.style.backgroundColor = "#fff"}
+      >
+        ›
+      </button>
+    </div>
+  );
 };
 
 const Home = () => {
@@ -42,17 +127,9 @@ const Home = () => {
     return () => clearInterval(int);
   }, []);
 
-  const ProductCard = ({p}) => (
-    <div onClick={() => navigate(`/products/${p.productid}`)} style={{minWidth:200,cursor:"pointer",marginRight:16}}>
-      <img src={p.imageurls?JSON.parse(p.imageurls)[0]:"https://via.placeholder.com/200"} style={{width:200,height:200,objectFit:"cover",borderRadius:4}}/>
-      <div style={{fontSize:14,marginTop:8,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{p.name}</div>
-      <div style={{color:C.priceRed,fontSize:18,fontWeight:"bold",marginTop:4}}>₹{p.price}</div>
-    </div>
-  );
-
   return (
     <div style={{backgroundColor:C.bg,minHeight:"100vh"}}>
-      {/* Hero Carousel - NO HEADER ABOVE THIS */}
+      {/* Hero Carousel */}
       <div style={{position:"relative",height:600,overflow:"hidden",marginBottom:20}}>
         {banners.map((b,i)=>(
           <div key={i} style={{
@@ -89,14 +166,9 @@ const Home = () => {
           ))}
         </div>
 
-        {/* Horizontal Scroll Section 1 */}
-        <div style={{backgroundColor:"#fff",padding:20,marginBottom:20,borderRadius:4}}>
-          <h2 style={{fontSize:24,fontWeight:"700",marginBottom:16}}>Today's Deals</h2>
-          <div style={{display:"flex",overflowX:"auto",paddingBottom:8}}>
-            {products.slice(0,10).map(p=><ProductCard key={p.productid} p={p}/>)}
-          </div>
-        </div>
-
+        {/* Horizontal Scroll Sections with Arrows */}
+        <ScrollSection title="Today's Deals" products={products.slice(0,10)} navigate={navigate} />
+        
         {/* Another Category Grid */}
         <div style={{display:"grid",gridTemplateColumns:"repeat(4, 1fr)",gap:20,marginBottom:20}}>
           {[4,5,6,7].map(idx=>(
@@ -115,21 +187,8 @@ const Home = () => {
           ))}
         </div>
 
-        {/* Horizontal Scroll Section 2 */}
-        <div style={{backgroundColor:"#fff",padding:20,marginBottom:20,borderRadius:4}}>
-          <h2 style={{fontSize:24,fontWeight:"700",marginBottom:16}}>Best sellers in Fashion</h2>
-          <div style={{display:"flex",overflowX:"auto",paddingBottom:8}}>
-            {products.slice(10,20).map(p=><ProductCard key={p.productid} p={p}/>)}
-          </div>
-        </div>
-
-        {/* Horizontal Scroll Section 3 */}
-        <div style={{backgroundColor:"#fff",padding:20,marginBottom:20,borderRadius:4}}>
-          <h2 style={{fontSize:24,fontWeight:"700",marginBottom:16}}>Top rated products</h2>
-          <div style={{display:"flex",overflowX:"auto",paddingBottom:8}}>
-            {products.slice(5,15).map(p=><ProductCard key={p.productid} p={p}/>)}
-          </div>
-        </div>
+        <ScrollSection title="Best sellers in Fashion" products={products.slice(10,20)} navigate={navigate} />
+        <ScrollSection title="Top rated products" products={products.slice(5,15)} navigate={navigate} />
 
         {/* Full Grid - Recommended */}
         <div style={{backgroundColor:"#fff",padding:20,borderRadius:4}}>
