@@ -302,7 +302,27 @@ export default function Checkout() {
               </div>
             </div>
 
-            <button onClick={placeOrder} disabled={placing} className="btn btn-gold btn-lg" style={{ width: '100%', justifyContent: 'center', marginTop: 20 }}>
+            <button onClick={placeOrder} disabled={placing} style={{ 
+                width: '100%',
+                padding: '16px',
+                backgroundColor: placing ? '#ccc' : '#FF9900',
+                color: '#fff',
+                border: 'none',
+                borderRadius: 8,
+                fontSize: 18,
+                fontWeight: 'bold',
+                cursor: placing ? 'not-allowed' : 'pointer',
+                marginTop: 20,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 8,
+                boxShadow: placing ? 'none' : '0 4px 12px rgba(255,153,0,0.3)',
+                transition: 'all 0.2s'
+              }}
+              onMouseEnter={(e) => !placing && (e.target.style.backgroundColor = '#E68A00')}
+              onMouseLeave={(e) => !placing && (e.target.style.backgroundColor = '#FF9900')}
+            >
               {placing ? 'Processing…' : payMethod === 'cod' ? 'OK Place Order (COD)' : `🔒 Pay ₹${total.toLocaleString('en-IN')}`}
             </button>
 
@@ -318,4 +338,5 @@ export default function Checkout() {
     </div>
   );
 }
+
 
