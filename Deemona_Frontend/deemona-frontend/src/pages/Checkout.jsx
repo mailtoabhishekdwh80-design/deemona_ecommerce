@@ -44,7 +44,7 @@ const AXIS_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 32" wi
 
 const PAYMENT_METHODS = [
   { value: 'upi', label: 'UPI', desc: 'PhonePe, GPay, Paytm & more',
-    badges: [{ name: 'PhonePe', color: '#fff', bgColor: '#5f259f' }, { name: 'GPay', color: '#1a73e8', bgColor: '#fff' }, { name: 'Paytm', color: '#fff', bgColor: '#00b9f5' }, { name: 'UPI', color: '#ff6600', bgColor: '#fff' }] },
+    logos: [PAYMENT_LOGOS.phonepe, PAYMENT_LOGOS.gpay, PAYMENT_LOGOS.paytm, PAYMENT_LOGOS.upi] },
   { value: 'credit_card', label: 'Credit Card', desc: 'Visa, Mastercard, Amex, RuPay',
     logos: [PAYMENT_LOGOS.visa, PAYMENT_LOGOS.mastercard, PAYMENT_LOGOS.amex, PAYMENT_LOGOS.rupay] },
   { value: 'debit_card', label: 'Debit Card', desc: 'All bank debit cards accepted',
@@ -296,4 +296,3 @@ export default function Checkout() {
     </div>
   );
 }
-

@@ -1,2 +1,0 @@
-adminid,email,passwordhash,firstname,lastname,role,isactive,failedattempts,lockeduntil,lastlogin,refreshtoken,createdat,updatedat
-1,admin@deemona.com,$2a$12$Il1e4BV/x7SUgzP7n7Mxe.LYPGc6jD.OPZSMVM6HwHjBvPVkTxPaS,Admin,User,super_admin,t,0,,2026-04-23 17:21:53.748921,,2026-04-11 08:11:10.741775,2026-04-11 08:11:10.741775
