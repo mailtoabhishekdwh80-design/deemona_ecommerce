@@ -9,6 +9,7 @@ import { Orders, Payments, Addresses } from '../api/index.js';
 export default function Checkout() {
   const navigate = useNavigate();
   const { items, summary, clearCart } = useCart();
+  const total = summary?.total || 0;
   const { user } = useAuth();
   const { toast } = useToast();
   
