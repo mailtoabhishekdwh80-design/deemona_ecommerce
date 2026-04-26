@@ -1,141 +1,60 @@
+// pages/Checkout.jsx - Amazon.in Style Checkout
 import React, { useEffect, useState } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { useCart } from '../context/CartContext.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
 import { Orders, Payments, Addresses } from '../api/index.js';
 
+export default function Checkout() {
+  const navigate = useNavigate();
+  const { items, total, clearCart } = useCart();
+  const { user } = useAuth();
+  const { toast } = useToast();
+  
+  const [addresses, setAddresses] = useState([]);
+  const [selAddr, setSelAddr] = useState(null);
+  const [payMethod, setPayMethod] = useState('upi');
+  const [placing, setPlacing] = useState(false);
+  const [newAddr, setNewAddr] = useState(false);
+  const [addr, setAddr] = useState({ fullName: '', phone: '', line1: '', city: '', state: '', pinCode: '', country: 'India' });
 
+  useEffect(() => {
+    if (!user) { navigate('/login'); return; }
+    const fetchAddr = async () => {
+      try {
+        const res = await Addresses.getAll();
+        const addrs = res.data?.data || res.data || [];
+        setAddresses(addrs);
+        if (addrs.length > 0) setSelAddr(addrs[0]);
+      } catch (e) { console.error(e); }
+    };
+    fetchAddr();
+  }, [user, navigate]);
 
-const PaymentBadge = ({ name, color, bgColor }) => (
-  <div style={{
-    display: 'inline-flex',
-    alignItems: 'center',
-    padding: '4px 10px',
-    backgroundColor: bgColor || '#f5f5f5',
-    border: '1px solid #ddd',
-    borderRadius: 4,
-    fontSize: 11,
-    fontWeight: 'bold',
-    color: color || '#333',
-    margin: '0 4px'
-  }}>
-    {name}
-  </div>
-);
-// Payment method logos - Real images
-const PAYMENT_LOGOS = {
-  phonepe: "https://upload.wikimedia.org/wikipedia/commons/thumb/0/04/PhonePe_Logo.png/320px-PhonePe_Logo.png",
-  gpay: "https://upload.wikimedia.org/wikipedia/commons/thumb/f/f2/Google_Pay_Logo.svg/512px-Google_Pay_Logo.svg.png",
-  paytm: "https://upload.wikimedia.org/wikipedia/commons/2/24/Paytm_Logo_%28standalone%29.svg",
-  upi: "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e1/UPI-Logo-vector.svg/512px-UPI-Logo-vector.svg.png",
-  visa: "https://upload.wikimedia.org/wikipedia/commons/thumb/5/5e/Visa_Inc._logo.svg/512px-Visa_Inc._logo.svg.png",
-  mastercard: "https://upload.wikimedia.org/wikipedia/commons/thumb/2/2a/Mastercard-logo.svg/512px-Mastercard-logo.svg.png",
-  rupay: "https://upload.wikimedia.org/wikipedia/commons/thumb/1/1e/RuPay.svg/512px-RuPay.svg.png",
-  amex: "https://upload.wikimedia.org/wikipedia/commons/thumb/f/fa/American_Express_logo_%282018%29.svg/512px-American_Express_logo_%282018%29.svg.png",
-  cod: "https://cdn-icons-png.flaticon.com/512/4829/4829692.png"
-};
-
-const LogoBadge = ({ src, alt }) => (
-  <img 
-    src={src} 
-    alt={alt}
-    style={{
-      height: 24,
-      maxWidth: 60,
-      objectFit: 'contain',
-      margin: '0 6px'
-    }}
-    onError={(e) => e.target.style.display = 'none'}
-  />
-);
-
-// Payment methods with SVG logos
-const MAESTRO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 50 32" width="36" height="22"><rect width="50" height="32" rx="4" fill="white" stroke="#eee"/><circle cx="19" cy="16" r="11" fill="#003473"/><circle cx="31" cy="16" r="11" fill="#e2001a" opacity="0.85"/><text x="50%" y="58%" dominant-baseline="middle" text-anchor="middle" fill="white" font-size="7" font-family="Arial" font-weight="bold">maestro</text></svg>`;
-const SBI_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 32" width="40" height="22"><rect width="60" height="32" rx="4" fill="#2d6a9f"/><text x="50%" y="55%" dominant-baseline="middle" text-anchor="middle" fill="white" font-size="12" font-family="Arial" font-weight="bold">SBI</text></svg>`;
-const HDFC_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 32" width="40" height="22"><rect width="60" height="32" rx="4" fill="#004c8f"/><text x="50%" y="55%" dominant-baseline="middle" text-anchor="middle" fill="#e31837" font-size="10" font-family="Arial" font-weight="bold">HDFC</text></svg>`;
-const ICICI_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 32" width="40" height="22"><rect width="60" height="32" rx="4" fill="white" stroke="#eee"/><text x="50%" y="55%" dominant-baseline="middle" text-anchor="middle" fill="#f37021" font-size="10" font-family="Arial" font-weight="bold">ICICI</text></svg>`;
-const AXIS_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 32" width="40" height="22"><rect width="60" height="32" rx="4" fill="#800000"/><text x="50%" y="55%" dominant-baseline="middle" text-anchor="middle" fill="white" font-size="10" font-family="Arial" font-weight="bold">AXIS</text></svg>`;
-
-
-
-const PAYMENT_METHODS = [
-  { value: 'upi', label: 'UPI', desc: 'PhonePe, GPay, Paytm & more',
-    badges: [
-      { name: 'PhonePe', color: '#fff', bgColor: '#5f259f' },
-      { name: 'GPay', color: '#1a73e8', bgColor: '#fff' },
-      { name: 'Paytm', color: '#fff', bgColor: '#00b9f5' },
-      { name: 'UPI', color: '#ff6600', bgColor: '#fff' }
-    ] },
-  { value: 'credit_card', label: 'Credit Card', desc: 'Visa, Mastercard, Amex, RuPay',
-    logos: [PAYMENT_LOGOS.visa, PAYMENT_LOGOS.mastercard, PAYMENT_LOGOS.amex, PAYMENT_LOGOS.rupay] },
-  { value: 'debit_card', label: 'Debit Card', desc: 'All bank debit cards accepted',
-    logos: [PAYMENT_LOGOS.visa, PAYMENT_LOGOS.mastercard, PAYMENT_LOGOS.rupay] },
-  { value: 'netbanking', label: 'Net Banking', desc: 'All Indian banks', logos: [] },
-  { value: 'cod', label: 'Cash on Delivery', desc: 'Pay when you receive', logos: [PAYMENT_LOGOS.cod] }
-];
-
-function loadRazorpay() {
-  return new Promise(resolve => {
+  const loadRazorpay = () => new Promise(resolve => {
     if (window.Razorpay) { resolve(true); return; }
     const s = document.createElement('script');
     s.src = 'https://checkout.razorpay.com/v1/checkout.js';
-    s.onload  = () => resolve(true);
+    s.onload = () => resolve(true);
     s.onerror = () => resolve(false);
-    document.head.appendChild(s);
+    document.body.appendChild(s);
   });
-}
-
-export default function Checkout() {
-  const navigate  = useNavigate();
-  const location  = useLocation();
-  const { user }  = useAuth();
-  const { items, summary, clearCart } = useCart();
-  const { add: toast } = useToast();
-
-  const [addresses, setAddresses] = useState([]);
-  const [selAddr,   setSelAddr]   = useState(null);
-  const [payMethod, setPayMethod] = useState('upi');
-  const [placing,   setPlacing]   = useState(false);
-  const [newAddr,   setNewAddr]   = useState(false);
-  const [addr, setAddr] = useState({ fullName: '', phone: '', line1: '', city: '', state: '', pinCode: '', country: 'India' });
-
-  const discount  = location.state?.discount;
-  const discAmt   = discount?.discountAmount || discount?.savings || 0;
-  const subtotal  = summary.subtotal || 0;
-  const shipping  = subtotal >= 499 ? 0 : 49;
-  const total     = Math.max(0, subtotal - discAmt) + shipping + (payMethod === 'cod' ? 29 : 0);
-
-  useEffect(() => {
-    Addresses.list().then(d => {
-      const list = d.data || [];
-      setAddresses(list);
-      const def = list.find(a => a.IsDefault) || list[0];
-      if (def) setSelAddr(def.AddressID);
-      else setNewAddr(true);
-    }).catch(() => setNewAddr(true));
-  }, []);
 
   const placeOrder = async () => {
     if (!selAddr && !newAddr) { toast('Select a delivery address', 'error'); return; }
-    if (items.length === 0)   { toast('Your cart is empty', 'error'); return; }
-
+    if (items.length === 0) { toast('Your cart is empty', 'error'); return; }
     setPlacing(true);
     try {
-      const shippingAddress = selAddr
-        ? (() => { const a = addresses.find(x => x.AddressID === selAddr); return JSON.stringify(a); })()
-        : JSON.stringify(addr);
-
-      // 1. Place order
+      const shippingAddress = selAddr || { fullName: addr.fullName, phone: addr.phone, addressLine1: addr.line1, city: addr.city, state: addr.state, postalCode: addr.pinCode, country: addr.country };
+      
       const orderRes = await Orders.place({
-        items:           items.map(i => ({ productID: i.ProductID, quantity: i.Quantity })),
+        items: items.map(i => ({ productID: i.ProductID, quantity: i.Quantity })),
         shippingAddress,
-        paymentMethod:   payMethod,
-        ...(discount?.couponCode && { couponCode: discount.couponCode }),
-        shippingOption:  'standard',
+        paymentMethod: payMethod,
+        shippingOption: 'standard',
       });
-      const orderData = orderRes.data;
-      const orderID   = orderData.orderID;
+      const orderID = orderRes.data.orderID;
 
       if (payMethod === 'cod') {
         clearCart();
@@ -144,33 +63,23 @@ export default function Checkout() {
         return;
       }
 
-      // 2. Initiate gateway payment
-      const payRes    = await Payments.initiate({ orderID, gateway: 'razorpay' });
-      const payData   = payRes.data;
-
+      const payRes = await Payments.initiate({ orderID, gateway: 'razorpay' });
+      const payData = payRes.data;
       const loaded = await loadRazorpay();
       if (!loaded) { toast('Payment gateway unavailable. Try again.', 'error'); setPlacing(false); return; }
-
-      // 3. Open Razorpay modal
+      
       const rzp = new window.Razorpay({
-        key:         payData.keyID || import.meta.env.VITE_RAZORPAY_KEY_ID,
-        order_id:    payData.gatewayOrderID,
-        amount:      Math.round(total * 100),
-        currency:    'INR',
-        name:        'Deemona',
-        description: `Order #${orderID}`,
-        prefill:     payData.prefill || { name: user?.FirstName, email: user?.Email, contact: user?.PhoneNumber },
-        theme:       { color: '#c9973a' },
-
+        key: payData.keyID || import.meta.env.VITE_RAZORPAY_KEY_ID,
+        order_id: payData.gatewayOrderID,
+        theme: { color: '#f0c14b' },
         handler: async response => {
           try {
-            // 4. Verify signature server-side
             await Payments.verify({
               orderID,
-              gateway:          'razorpay',
-              gatewayOrderID:   response.razorpay_order_id,
+              gateway: 'razorpay',
+              gatewayOrderID: response.razorpay_order_id,
               gatewayPaymentID: response.razorpay_payment_id,
-              signature:        response.razorpay_signature,
+              signature: response.razorpay_signature,
             });
             clearCart();
             toast('Payment successful! Order confirmed.', 'success');
@@ -180,90 +89,128 @@ export default function Checkout() {
             navigate(`/orders/${orderID}`);
           }
         },
-
         modal: { ondismiss: () => { setPlacing(false); toast('Payment cancelled', 'info'); } }
       });
-
       rzp.on('payment.failed', e => {
         toast(`Payment failed: ${e.error?.description || 'Unknown error'}`, 'error');
         setPlacing(false);
       });
-
       rzp.open();
-
     } catch (e) {
       toast(e?.error || 'Could not place order', 'error');
       setPlacing(false);
     }
   };
 
+  const PAYMENT_METHODS = [
+    { 
+      value: 'upi', 
+      label: 'UPI', 
+      desc: 'Pay with UPI apps like PhonePe, GPay, Paytm',
+      icon: '📱',
+      badges: ['PhonePe', 'Google Pay', 'Paytm', 'BHIM UPI']
+    },
+    { 
+      value: 'credit_card', 
+      label: 'Credit or debit card', 
+      desc: 'Visa, Mastercard, Rupay and more',
+      icon: '💳',
+      badges: ['Visa', 'Mastercard', 'Rupay', 'American Express']
+    },
+    { 
+      value: 'netbanking', 
+      label: 'Net Banking', 
+      desc: 'All Indian banks',
+      icon: '🏦',
+      badges: []
+    },
+    { 
+      value: 'cod', 
+      label: 'Cash on Delivery/Pay on Delivery', 
+      desc: 'Pay in cash or UPI when you receive',
+      icon: '💵',
+      badges: []
+    }
+  ];
+
   return (
-    <div className="page-enter">
-      <div className="container" style={{ padding: '40px 24px' }}>
-        <h1 style={{ fontFamily: 'var(--display)', fontSize: 36, fontWeight: 700, marginBottom: 32 }}>
-          Secure <em style={{ color: 'var(--gold)', fontStyle: 'italic' }}>Checkout</em>
-        </h1>
+    <div style={{ backgroundColor: '#f0f2f2', minHeight: '100vh', paddingBottom: 40 }}>
+      {/* Header Strip */}
+      <div style={{ backgroundColor: '#f0f2f2', padding: '14px 16px', borderBottom: '1px solid #ddd' }}>
+        <div style={{ maxWidth: 1000, margin: '0 auto' }}>
+          <div onClick={() => navigate('/')} style={{ fontSize: 28, fontWeight: 'bold', color: '#111', cursor: 'pointer' }}>
+            deemona<span style={{ color: '#ff9900' }}>.in</span>
+          </div>
+          <div style={{ fontSize: 13, color: '#565959', marginTop: 4 }}>Checkout</div>
+        </div>
+      </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 380px', gap: 32, alignItems: 'start' }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
-
-            {/* Delivery address */}
-            <div style={{ background: 'var(--white)', border: '1px solid var(--border)', borderRadius: 16, padding: 24 }}>
-              <h3 style={{ fontSize: 17, fontWeight: 700, marginBottom: 16 }}>Delivery Address</h3>
-
-              {addresses.map(a => (
-                <label key={a.AddressID} style={{ display: 'flex', alignItems: 'flex-start', gap: 12, padding: '14px 0', borderBottom: '1px solid var(--border)', cursor: 'pointer' }}>
-                  <input type="radio" name="addr" checked={selAddr === a.AddressID && !newAddr} onChange={() => { setSelAddr(a.AddressID); setNewAddr(false); }} style={{ accentColor: 'var(--gold)', marginTop: 3 }}/>
-                  <div>
-                    <div style={{ fontSize: 14, fontWeight: 600 }}>{a.FullName} <span className="badge badge-gray" style={{ fontSize: 10 }}>{a.AddressType}</span></div>
-                    <div style={{ fontSize: 13, color: 'var(--sub)', marginTop: 2 }}>{a.Line1}{a.Line2 ? ', ' + a.Line2 : ''}, {a.City}, {a.State} — {a.PinCode}</div>
-                    <div style={{ fontSize: 13, color: 'var(--muted)' }}>{a.Phone}</div>
-                  </div>
-                </label>
-              ))}
-
-              <label style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '14px 0', cursor: 'pointer' }}>
-                <input type="radio" name="addr" checked={newAddr} onChange={() => { setNewAddr(true); setSelAddr(null); }} style={{ accentColor: 'var(--gold)' }}/>
-                <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--gold)' }}>+ Add New Address</span>
-              </label>
-
-              {newAddr && (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 12 }}>
-                  {[['fullName','Full Name',''], ['phone','Phone Number',''], ['line1','Address Line 1',''], ['city','City',''], ['state','State',''], ['pinCode','PIN Code','']].map(([k,p]) => (
-                    <div key={k} className="input-group" style={{ gridColumn: k === 'line1' ? 'span 2' : 'auto' }}>
-                      <label className="input-label">{p}</label>
-                      <input value={addr[k]} onChange={e => setAddr(a => ({ ...a, [k]: e.target.value }))} className="input" placeholder={p} required/>
-                    </div>
-                  ))}
-                </div>
-              )}
+      <div style={{ maxWidth: 1000, margin: '0 auto', padding: '20px 16px' }}>
+        
+        {/* Delivery Address Section */}
+        <div style={{ backgroundColor: '#fff', border: '1px solid #ddd', borderRadius: 8, padding: 24, marginBottom: 14 }}>
+          <h2 style={{ fontSize: 18, fontWeight: 700, color: '#c45500', marginBottom: 16 }}>1. Delivery address</h2>
+          {selAddr && (
+            <div style={{ padding: 16, border: '1px solid #ddd', borderRadius: 4, backgroundColor: '#f0f2f2' }}>
+              <div style={{ fontWeight: 700, marginBottom: 4 }}>{selAddr.fullName}</div>
+              <div style={{ fontSize: 13, color: '#565959' }}>
+                {selAddr.addressLine1}, {selAddr.city}, {selAddr.state} {selAddr.postalCode}
+              </div>
+              <div style={{ fontSize: 13, color: '#565959', marginTop: 4 }}>Phone: {selAddr.phone}</div>
             </div>
+          )}
+        </div>
 
-            {/* Payment method */}
-            <div style={{ background: 'var(--white)', border: '1px solid var(--border)', borderRadius: 16, padding: 24 }}>
-              <h3 style={{ fontSize: 17, fontWeight: 700, marginBottom: 16 }}>Payment Method</h3>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 0 }}>
-                {PAYMENT_METHODS.map(m => (
-                  <label key={m.value} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '14px 0', borderBottom: '1px solid var(--border)', cursor: 'pointer', transition: 'background .1s' }}>
-                    <input type="radio" name="pay" value={m.value} checked={payMethod === m.value} onChange={() => setPayMethod(m.value)} style={{ accentColor: 'var(--gold)', width: 18, height: 18 }}/>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: 1 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <span style={{ fontSize: 14, fontWeight: 600 }}>{m.label}</span>
-                        {m.value === 'cod' && <span style={{ fontSize: 18 }}>💵</span>}
-                        {m.value === 'net_banking' && <span style={{ fontSize: 18 }}>🏦</span>}
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 360px', gap: 20 }}>
+          {/* Left Column - Payment Methods */}
+          <div>
+            <div style={{ backgroundColor: '#fff', border: '1px solid #ddd', borderRadius: 8, padding: 24 }}>
+              <h2 style={{ fontSize: 18, fontWeight: 700, color: '#c45500', marginBottom: 16 }}>2. Payment method</h2>
+              
+              <div style={{ border: '1px solid #ddd', borderRadius: 4 }}>
+                {PAYMENT_METHODS.map((m, idx) => (
+                  <label 
+                    key={m.value} 
+                    style={{ 
+                      display: 'block', 
+                      padding: 14, 
+                      borderBottom: idx < PAYMENT_METHODS.length - 1 ? '1px solid #ddd' : 'none',
+                      cursor: 'pointer',
+                      backgroundColor: payMethod === m.value ? '#f0f2f2' : '#fff'
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
+                      <input 
+                        type="radio" 
+                        name="payment" 
+                        value={m.value} 
+                        checked={payMethod === m.value} 
+                        onChange={() => setPayMethod(m.value)}
+                        style={{ marginTop: 2, accentColor: '#f0c14b', width: 16, height: 16 }}
+                      />
+                      <div style={{ flex: 1 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+                          <span style={{ fontSize: 20 }}>{m.icon}</span>
+                          <span style={{ fontSize: 14, fontWeight: 700 }}>{m.label}</span>
+                        </div>
+                        <div style={{ fontSize: 12, color: '#565959', marginBottom: 8 }}>{m.desc}</div>
+                        {m.badges.length > 0 && (
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                            {m.badges.map((badge, i) => (
+                              <span key={i} style={{
+                                fontSize: 11,
+                                padding: '3px 8px',
+                                backgroundColor: '#f0f2f2',
+                                border: '1px solid #ddd',
+                                borderRadius: 3,
+                                color: '#111'
+                              }}>
+                                {badge}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </div>
-                      <div style={{ fontSize: 11, color: 'var(--muted)' }}>{m.desc}</div>
-                      {m.badges && m.badges.length > 0 && (
-                        <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap', marginTop: 8 }}>
-                          {m.badges.map((badge, i) => <PaymentBadge key={i} {...badge} />)}
-                        </div>
-                      )}
-                      {m.value === 'cod' && (
-                        <div style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
-                          <span style={{ fontSize: 22 }}>💵</span>
-                          <span style={{ fontSize: 12, color: '#007600', fontWeight: 600 }}>Pay on delivery</span>
-                        </div>
-                      )}
                     </div>
                   </label>
                 ))}
@@ -271,55 +218,84 @@ export default function Checkout() {
             </div>
           </div>
 
-          {/* Order summary */}
-          <div style={{ background: 'var(--white)', border: '1px solid var(--border)', borderRadius: 16, padding: 24, position: 'sticky', top: 100 }}>
-            <h3 style={{ fontSize: 17, fontWeight: 700, marginBottom: 16 }}>Order Summary</h3>
+          {/* Right Column - Order Summary */}
+          <div>
+            <div style={{ backgroundColor: '#fff', border: '1px solid #ddd', borderRadius: 8, padding: 20, position: 'sticky', top: 20 }}>
+              {/* Use this payment method button */}
+              <button 
+                onClick={placeOrder}
+                disabled={placing}
+                style={{
+                  width: '100%',
+                  padding: 11,
+                  background: placing ? '#e7e9ec' : 'linear-gradient(to bottom, #f7dfa5, #f0c14b)',
+                  border: '1px solid',
+                  borderColor: placing ? '#adb1b8' : '#a88734 #9c7e31 #846a29',
+                  borderRadius: 3,
+                  color: '#111',
+                  fontSize: 13,
+                  cursor: placing ? 'not-allowed' : 'pointer',
+                  marginBottom: 16,
+                  fontWeight: '400',
+                  boxShadow: placing ? 'none' : '0 1px 0 rgba(255,255,255,.4) inset'
+                }}
+              >
+                {placing ? 'Processing...' : 'Use this payment method'}
+              </button>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 0, marginBottom: 20, maxHeight: 240, overflowY: 'auto' }}>
-              {items.map(item => (
-                <div key={item.CartItemID} style={{ display: 'flex', gap: 12, padding: '10px 0', borderBottom: '1px solid var(--border)', fontSize: 13 }}>
-                  <div style={{ flex: 1, color: 'var(--ink)', fontWeight: 500 }}>{item.ProductName || item.Name}</div>
-                  <div style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>×{item.Quantity} · ₹{((item.Price || item.UnitPrice) * item.Quantity)?.toLocaleString('en-IN')}</div>
+              <div style={{ borderTop: '1px solid #e7e7e7', paddingTop: 16 }}>
+                <h3 style={{ fontSize: 18, fontWeight: 700, marginBottom: 12 }}>Order Summary</h3>
+                
+                <div style={{ marginBottom: 12 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginBottom: 6 }}>
+                    <span>Items ({items.length}):</span>
+                    <span>₹{total.toLocaleString('en-IN')}</span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginBottom: 6 }}>
+                    <span>Delivery:</span>
+                    <span style={{ color: '#007600', fontWeight: 600 }}>FREE</span>
+                  </div>
                 </div>
-              ))}
-            </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {[
-                ['Subtotal', `₹${subtotal.toLocaleString('en-IN')}`],
-                ['Shipping', shipping === 0 ? '🆓 Free' : `₹${shipping}`],
-                ...(discAmt > 0 ? [['Discount', `-₹${discAmt.toLocaleString('en-IN')}`]] : []),
-                ...(payMethod === 'cod' ? [['COD handling', '₹29']] : []),
-              ].map(([k, v]) => (
-                <div key={k} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14 }}>
-                  <span style={{ color: 'var(--sub)' }}>{k}</span>
-                  <span style={{ fontWeight: 600, color: k === 'Discount' ? 'var(--green)' : 'inherit' }}>{v}</span>
+                <div style={{ borderTop: '1px solid #e7e7e7', paddingTop: 8 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 18, fontWeight: 700, color: '#b12704' }}>
+                    <span>Order Total:</span>
+                    <span>₹{total.toLocaleString('en-IN')}</span>
+                  </div>
                 </div>
-              ))}
-              <div style={{ borderTop: '2px solid var(--border)', paddingTop: 12, display: 'flex', justifyContent: 'space-between', fontSize: 18, fontWeight: 800 }}>
-                <span>Total</span>
-                <span>₹{total.toLocaleString('en-IN')}</span>
+              </div>
+
+              {/* Items Preview */}
+              <div style={{ borderTop: '1px solid #e7e7e7', marginTop: 16, paddingTop: 16 }}>
+                {items.slice(0, 3).map(item => (
+                  <div key={item.ProductID} style={{ display: 'flex', gap: 10, marginBottom: 12 }}>
+                    <img 
+                      src={item.ImageURLs ? JSON.parse(item.ImageURLs)[0] : 'https://via.placeholder.com/60'} 
+                      style={{ width: 60, height: 60, objectFit: 'cover', borderRadius: 4, border: '1px solid #ddd' }}
+                      alt={item.Name}
+                    />
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontSize: 13, marginBottom: 4 }}>{item.Name}</div>
+                      <div style={{ fontSize: 12, color: '#565959' }}>Qty: {item.Quantity}</div>
+                    </div>
+                  </div>
+                ))}
+                {items.length > 3 && (
+                  <div style={{ fontSize: 12, color: '#007185', cursor: 'pointer', marginTop: 8 }}>
+                    +{items.length - 3} more items
+                  </div>
+                )}
+              </div>
+
+              {/* Security Note */}
+              <div style={{ fontSize: 11, color: '#565959', marginTop: 16, textAlign: 'center', lineHeight: 1.4 }}>
+                <div style={{ marginBottom: 4 }}>🔒 Your transaction is secure</div>
+                We protect your payment information using encryption
               </div>
             </div>
-
-            <button onClick={placeOrder} disabled={placing} className="btn btn-primary btn-lg" style={{ width: '100%', marginTop: 20 }}>
-              {placing ? 'Processing…' : payMethod === 'cod' ? 'OK Place Order (COD)' : `🔒 Pay ₹${total.toLocaleString('en-IN')}`}
-            </button>
-
-            <div style={{ display: 'flex', justifyContent: 'center', gap: 8, marginTop: 16, flexWrap: 'wrap' }}>
-              {[PAYMENT_LOGOS.upi, PAYMENT_LOGOS.visa, PAYMENT_LOGOS.mastercard, PAYMENT_LOGOS.rupay].map((src, i) => <LogoBadge key={i} src={src} alt="Payment" />)}
-            </div>
-            <p style={{ fontSize: 11, color: 'var(--muted)', textAlign: 'center', marginTop: 10 }}>
-              🔒 Secured by Razorpay. Your payment info is never stored.
-            </p>
           </div>
         </div>
       </div>
     </div>
   );
 }
-
-
-
-
-
