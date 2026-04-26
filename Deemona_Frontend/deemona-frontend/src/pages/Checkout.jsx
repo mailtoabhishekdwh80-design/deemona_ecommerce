@@ -305,11 +305,11 @@ export default function Checkout() {
             <button onClick={placeOrder} disabled={placing} style={{ 
                 width: '100%',
                 padding: '16px',
-                backgroundColor: placing ? '#ccc' : '#FF9900',
-                color: '#fff',
+                backgroundColor: placing ? '#e0e0e0' : '#F0C14B',
+                color: '#111',
                 border: 'none',
                 borderRadius: 8,
-                fontSize: 18,
+                fontSize: 15,
                 fontWeight: 'bold',
                 cursor: placing ? 'not-allowed' : 'pointer',
                 marginTop: 20,
@@ -320,7 +320,7 @@ export default function Checkout() {
                 boxShadow: placing ? 'none' : '0 4px 12px rgba(255,153,0,0.3)',
                 transition: 'all 0.2s'
               }}
-              onMouseEnter={(e) => !placing && (e.target.style.backgroundColor = '#E68A00')}
+              onMouseEnter={(e) => !placing && (e.target.style.backgroundColor = '#ddb347')}
               onMouseLeave={(e) => !placing && (e.target.style.backgroundColor = '#FF9900')}
             >
               {placing ? 'Processing…' : payMethod === 'cod' ? 'OK Place Order (COD)' : `🔒 Pay ₹${total.toLocaleString('en-IN')}`}
