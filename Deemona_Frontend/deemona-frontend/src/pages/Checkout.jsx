@@ -23,7 +23,7 @@ export default function Checkout() {
     if (!user) { navigate('/login'); return; }
     const fetchAddr = async () => {
       try {
-        const res = await Addresses.getAll();
+        const res = await Addresses.list();
         const addrs = res.data?.data || res.data || [];
         setAddresses(addrs);
         if (addrs.length > 0) setSelAddr(addrs[0]);
@@ -248,7 +248,7 @@ export default function Checkout() {
                 
                 <div style={{ marginBottom: 12 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginBottom: 6 }}>
-                    <span>Items ({items.length}):</span>
+                    <span>Items:</span>
                     <span>₹{total.toLocaleString('en-IN')}</span>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginBottom: 6 }}>
@@ -299,4 +299,5 @@ export default function Checkout() {
     </div>
   );
 }
+
 
