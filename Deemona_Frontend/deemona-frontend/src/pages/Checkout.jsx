@@ -231,9 +231,9 @@ export default function Checkout() {
                         {m.value === 'net_banking' && <span style={{ fontSize: 18 }}>🏦</span>}
                       </div>
                       <div style={{ fontSize: 11, color: 'var(--muted)' }}>{m.desc}</div>
-                      {m.logos && m.logos.length > 0 && (
+                      {m.badges && m.badges.length > 0 && (
                         <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap', marginTop: 8 }}>
-                          {m.logos.map((src, i) => <LogoBadge key={i} src={src} alt="Payment" />)}
+                          {m.badges.map((badge, i) => <PaymentBadge key={i} {...badge} />)}
                         </div>
                       )}
                       {m.value === 'cod' && (
