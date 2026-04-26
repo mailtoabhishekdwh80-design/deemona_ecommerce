@@ -1,0 +1,195 @@
+﻿auth_content = """import React, { useState } from 'react';
+import { useNavigate, useLocation, useParams } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext.jsx';
+import { useToast } from '../context/ToastContext.jsx';
+import { Auth as AuthAPI } from '../api/index.js';
+
+export default function Auth({ mode }) {
+  const navigate  = useNavigate();
+  const location  = useLocation();
+  const { login, register } = useAuth();
+  const { add: toast } = useToast();
+  const from = location.state?.from?.pathname || '/';
+
+  const [tab,       setTab]     = useState(mode === 'reset' ? 'reset' : 'login');
+  const [loading,   setLoading] = useState(false);
+  const [forgotSent, setForgotSent] = useState(false);
+  const [form, setForm] = useState({ email: '', password: '', firstName: '', lastName: '', phone: '', confirmPassword: '' });
+
+  const { token } = useParams();
+  const update = k => e => setForm(f => ({ ...f, [k]: e.target.value }));
+
+  const handleLogin = async e => {
+    e.preventDefault(); setLoading(true);
+    try {
+      await login(form.email, form.password);
+      toast('Welcome back!', 'success');
+      navigate(from, { replace: true });
+    } catch (err) { toast(err?.error || 'Sign in failed', 'error'); }
+    finally { setLoading(false); }
+  };
+
+  const handleRegister = async e => {
+    e.preventDefault(); setLoading(true);
+    try {
+      await register({ firstName: form.firstName, lastName: form.lastName, email: form.email, password: form.password, phone: form.phone });
+      toast('Account created! Welcome to Deemona', 'success');
+      navigate(from, { replace: true });
+    } catch (err) { toast(err?.error || 'Registration failed', 'error'); }
+    finally { setLoading(false); }
+  };
+
+  const handleForgot = async e => {
+    e.preventDefault(); setLoading(true);
+    try {
+      await AuthAPI.forgotPassword(form.email);
+      setForgotSent(true);
+      toast('Reset link sent! Check your email.', 'success');
+    } catch (err) { toast(err?.error || 'Failed to send reset link', 'error'); }
+    finally { setLoading(false); }
+  };
+
+  const handleReset = async e => {
+    e.preventDefault();
+    if (form.password !== form.confirmPassword) { toast('Passwords do not match', 'error'); return; }
+    setLoading(true);
+    try {
+      await AuthAPI.resetPassword(token, form.password);
+      toast('Password reset successfully! Please sign in.', 'success');
+      navigate('/auth');
+    } catch (err) { toast(err?.error || 'Reset failed. Link may have expired.', 'error'); }
+    finally { setLoading(false); }
+  };
+
+  const inputStyle = { width: '100%', padding: '10px 12px', border: '1px solid #ddd', borderRadius: 6, fontSize: 14, boxSizing: 'border-box', outline: 'none' };
+  const btnStyle = { width: '100%', padding: '11px', background: '#FF9900', border: 'none', borderRadius: 6, fontSize: 15, fontWeight: 700, cursor: 'pointer', color: '#111' };
+  const linkStyle = { color: '#007185', cursor: 'pointer', fontSize: 13, textDecoration: 'underline', background: 'none', border: 'none', padding: 0 };
+
+  return (
+    <div style={{ minHeight: '80vh', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '40px 16px', background: '#f5f5f5' }}>
+      <div style={{ width: '100%', maxWidth: 400 }}>
+
+        <div style={{ textAlign: 'center', marginBottom: 16 }}>
+          <div style={{ fontSize: 24, fontWeight: 800, color: '#1B3A6B' }}>Deemona</div>
+        </div>
+
+        <div style={{ background: '#fff', border: '1px solid #ddd', borderRadius: 8, padding: 24 }}>
+
+          {/* RESET PASSWORD MODE */}
+          {tab === 'reset' && (
+            <>
+              <h2 style={{ fontSize: 18, fontWeight: 700, marginBottom: 4 }}>Set New Password</h2>
+              <p style={{ fontSize: 13, color: '#565959', marginBottom: 20 }}>Enter your new password below.</p>
+              <form onSubmit={handleReset}>
+                <div style={{ marginBottom: 12 }}>
+                  <label style={{ fontSize: 13, fontWeight: 600, display: 'block', marginBottom: 4 }}>New Password</label>
+                  <input type="password" value={form.password} onChange={update('password')} placeholder="Min 8 characters" required style={inputStyle}/>
+                </div>
+                <div style={{ marginBottom: 16 }}>
+                  <label style={{ fontSize: 13, fontWeight: 600, display: 'block', marginBottom: 4 }}>Confirm Password</label>
+                  <input type="password" value={form.confirmPassword} onChange={update('confirmPassword')} placeholder="Confirm new password" required style={inputStyle}/>
+                </div>
+                <button type="submit" disabled={loading} style={btnStyle}>{loading ? 'Resetting…' : 'Reset Password'}</button>
+              </form>
+              <div style={{ textAlign: 'center', marginTop: 16 }}>
+                <button style={linkStyle} onClick={() => navigate('/auth')}>Back to Sign In</button>
+              </div>
+            </>
+          )}
+
+          {/* FORGOT PASSWORD MODE */}
+          {tab === 'forgot' && (
+            <>
+              <h2 style={{ fontSize: 18, fontWeight: 700, marginBottom: 4 }}>Forgot Password?</h2>
+              <p style={{ fontSize: 13, color: '#565959', marginBottom: 20 }}>Enter your registered email and we'll send you a reset link.</p>
+              {forgotSent ? (
+                <div style={{ textAlign: 'center', padding: 20 }}>
+                  <div style={{ fontSize: 48, marginBottom: 12 }}>📧</div>
+                  <h3 style={{ color: '#007600', marginBottom: 8 }}>Email Sent!</h3>
+                  <p style={{ fontSize: 13, color: '#565959', marginBottom: 16 }}>Check your inbox at <strong>{form.email}</strong> for the reset link. It expires in 1 hour.</p>
+                  <button style={linkStyle} onClick={() => setTab('login')}>Back to Sign In</button>
+                </div>
+              ) : (
+                <form onSubmit={handleForgot}>
+                  <div style={{ marginBottom: 16 }}>
+                    <label style={{ fontSize: 13, fontWeight: 600, display: 'block', marginBottom: 4 }}>Email Address</label>
+                    <input type="email" value={form.email} onChange={update('email')} placeholder="Enter your registered email" required style={inputStyle}/>
+                  </div>
+                  <button type="submit" disabled={loading} style={btnStyle}>{loading ? 'Sending…' : 'Send Reset Link'}</button>
+                  <div style={{ textAlign: 'center', marginTop: 16 }}>
+                    <button style={linkStyle} onClick={() => setTab('login')}>Back to Sign In</button>
+                  </div>
+                </form>
+              )}
+            </>
+          )}
+
+          {/* LOGIN MODE */}
+          {tab === 'login' && (
+            <>
+              <h2 style={{ fontSize: 18, fontWeight: 700, marginBottom: 20 }}>Sign In</h2>
+              <form onSubmit={handleLogin}>
+                <div style={{ marginBottom: 12 }}>
+                  <label style={{ fontSize: 13, fontWeight: 600, display: 'block', marginBottom: 4 }}>Email</label>
+                  <input type="email" value={form.email} onChange={update('email')} placeholder="Enter email" required style={inputStyle}/>
+                </div>
+                <div style={{ marginBottom: 8 }}>
+                  <label style={{ fontSize: 13, fontWeight: 600, display: 'block', marginBottom: 4 }}>Password</label>
+                  <input type="password" value={form.password} onChange={update('password')} placeholder="Enter password" required style={inputStyle}/>
+                </div>
+                <div style={{ textAlign: 'right', marginBottom: 16 }}>
+                  <button type="button" style={linkStyle} onClick={() => setTab('forgot')}>Forgot password?</button>
+                </div>
+                <button type="submit" disabled={loading} style={btnStyle}>{loading ? 'Signing in…' : 'Sign In'}</button>
+              </form>
+              <div style={{ textAlign: 'center', marginTop: 16, fontSize: 13, color: '#565959' }}>
+                New to Deemona? <button style={linkStyle} onClick={() => setTab('register')}>Create account</button>
+              </div>
+            </>
+          )}
+
+          {/* REGISTER MODE */}
+          {tab === 'register' && (
+            <>
+              <h2 style={{ fontSize: 18, fontWeight: 700, marginBottom: 20 }}>Create Account</h2>
+              <form onSubmit={handleRegister}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 12 }}>
+                  <div>
+                    <label style={{ fontSize: 13, fontWeight: 600, display: 'block', marginBottom: 4 }}>First Name</label>
+                    <input type="text" value={form.firstName} onChange={update('firstName')} placeholder="First name" required style={inputStyle}/>
+                  </div>
+                  <div>
+                    <label style={{ fontSize: 13, fontWeight: 600, display: 'block', marginBottom: 4 }}>Last Name</label>
+                    <input type="text" value={form.lastName} onChange={update('lastName')} placeholder="Last name" required style={inputStyle}/>
+                  </div>
+                </div>
+                <div style={{ marginBottom: 12 }}>
+                  <label style={{ fontSize: 13, fontWeight: 600, display: 'block', marginBottom: 4 }}>Email</label>
+                  <input type="email" value={form.email} onChange={update('email')} placeholder="Enter email" required style={inputStyle}/>
+                </div>
+                <div style={{ marginBottom: 12 }}>
+                  <label style={{ fontSize: 13, fontWeight: 600, display: 'block', marginBottom: 4 }}>Phone (optional)</label>
+                  <input type="tel" value={form.phone} onChange={update('phone')} placeholder="Phone number" style={inputStyle}/>
+                </div>
+                <div style={{ marginBottom: 16 }}>
+                  <label style={{ fontSize: 13, fontWeight: 600, display: 'block', marginBottom: 4 }}>Password</label>
+                  <input type="password" value={form.password} onChange={update('password')} placeholder="Min 8 chars, 1 uppercase, 1 number" required style={inputStyle}/>
+                </div>
+                <button type="submit" disabled={loading} style={btnStyle}>{loading ? 'Creating…' : 'Create Account'}</button>
+              </form>
+              <div style={{ textAlign: 'center', marginTop: 16, fontSize: 13, color: '#565959' }}>
+                Already have an account? <button style={linkStyle} onClick={() => setTab('login')}>Sign In</button>
+              </div>
+            </>
+          )}
+
+        </div>
+      </div>
+    </div>
+  );
+}
+"""
+
+with open(r"C:\Deemona\Deemona_Frontend\deemona-frontend\src\pages\Auth.jsx", "w", encoding="utf-8") as f:
+    f.write(auth_content)
+print("Auth.jsx updated!")

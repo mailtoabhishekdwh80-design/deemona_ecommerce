@@ -1,0 +1,3 @@
+discountid,code,type,value,minordervalue,maxuses,usagecount,validfrom,validuntil,isactive,createdat
+1,DEEMONA10,percentage,10.00,500.00,1000,0,2026-04-11 08:11:11.047984,,t,2026-04-11 08:11:11.047984
+2,SAVE50,fixed,50.00,200.00,500,0,2026-04-11 08:11:11.047984,,t,2026-04-11 08:11:11.047984
