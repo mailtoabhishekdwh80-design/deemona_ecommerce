@@ -6,6 +6,23 @@ import { useToast } from '../context/ToastContext.jsx';
 import { Orders, Payments, Addresses } from '../api/index.js';
 
 
+
+const PaymentBadge = ({ name, color, bgColor }) => (
+  <div style={{
+    display: 'inline-flex',
+    alignItems: 'center',
+    padding: '4px 10px',
+    backgroundColor: bgColor || '#f5f5f5',
+    border: '1px solid #ddd',
+    borderRadius: 4,
+    fontSize: 11,
+    fontWeight: 'bold',
+    color: color || '#333',
+    margin: '0 4px'
+  }}>
+    {name}
+  </div>
+);
 // Payment method logos - Real images
 const PAYMENT_LOGOS = {
   phonepe: "https://upload.wikimedia.org/wikipedia/commons/thumb/0/04/PhonePe_Logo.png/320px-PhonePe_Logo.png",
@@ -44,7 +61,12 @@ const AXIS_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 32" wi
 
 const PAYMENT_METHODS = [
   { value: 'upi', label: 'UPI', desc: 'PhonePe, GPay, Paytm & more',
-    logos: [PAYMENT_LOGOS.phonepe, PAYMENT_LOGOS.gpay, PAYMENT_LOGOS.paytm, PAYMENT_LOGOS.upi] },
+    badges: [
+      { name: 'PhonePe', color: '#fff', bgColor: '#5f259f' },
+      { name: 'GPay', color: '#1a73e8', bgColor: '#fff' },
+      { name: 'Paytm', color: '#fff', bgColor: '#00b9f5' },
+      { name: 'UPI', color: '#ff6600', bgColor: '#fff' }
+    ] },
   { value: 'credit_card', label: 'Credit Card', desc: 'Visa, Mastercard, Amex, RuPay',
     logos: [PAYMENT_LOGOS.visa, PAYMENT_LOGOS.mastercard, PAYMENT_LOGOS.amex, PAYMENT_LOGOS.rupay] },
   { value: 'debit_card', label: 'Debit Card', desc: 'All bank debit cards accepted',
@@ -296,3 +318,4 @@ export default function Checkout() {
     </div>
   );
 }
+
