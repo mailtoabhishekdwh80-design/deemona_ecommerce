@@ -302,27 +302,7 @@ export default function Checkout() {
               </div>
             </div>
 
-            <button onClick={placeOrder} disabled={placing} style={{ 
-                width: '100%',
-                padding: '16px',
-                backgroundColor: placing ? '#e0e0e0' : '#F0C14B',
-                color: '#111',
-                border: 'none',
-                borderRadius: 8,
-                fontSize: 15,
-                fontWeight: 'bold',
-                cursor: placing ? 'not-allowed' : 'pointer',
-                marginTop: 20,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 8,
-                boxShadow: placing ? 'none' : '0 4px 12px rgba(255,153,0,0.3)',
-                transition: 'all 0.2s'
-              }}
-              onMouseEnter={(e) => !placing && (e.target.style.backgroundColor = '#ddb347')}
-              onMouseLeave={(e) => !placing && (e.target.style.backgroundColor = '#FF9900')}
-            >
+            <button onClick={placeOrder} disabled={placing} className="btn btn-primary btn-lg" style={{ width: '100%', marginTop: 20 }}>
               {placing ? 'Processing…' : payMethod === 'cod' ? 'OK Place Order (COD)' : `🔒 Pay ₹${total.toLocaleString('en-IN')}`}
             </button>
 
