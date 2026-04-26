@@ -233,7 +233,7 @@ export default function Checkout() {
                       <div style={{ fontSize: 11, color: 'var(--muted)' }}>{m.desc}</div>
                       {m.logos && m.logos.length > 0 && (
                         <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap', marginTop: 8 }}>
-                          {m.logos.map((svg, i) => <LogoBadge key={i} svg={svg} />)}
+                          {m.logos.map((src, i) => <LogoBadge key={i} src={src} alt="Payment" />)}
                         </div>
                       )}
                       {m.value === 'cod' && (
