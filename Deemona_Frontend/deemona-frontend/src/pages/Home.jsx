@@ -1,4 +1,4 @@
-﻿// pages/Home.jsx - Amazon-style Homepage with Arrow Scroll
+// pages/Home.jsx - Amazon-style Homepage with Arrow Scroll
 import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import axios from "axios";
@@ -24,12 +24,12 @@ const ScrollSection = ({ title, products, navigate }) => {
     <div onClick={() => navigate(`/products/${p.productid}`)} style={{minWidth:200,cursor:"pointer",marginRight:16,flexShrink:0}}>
       <img src={p.imageurls?JSON.parse(p.imageurls)[0]:"https://via.placeholder.com/200"} style={{width:200,height:200,objectFit:"cover",borderRadius:4}}/>
       <div style={{fontSize:14,marginTop:8,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{p.name}</div>
-      <div style={{color:C.priceRed,fontSize:18,fontWeight:"bold",marginTop:4}}>₹{p.price}</div>
+      <div style={{color:C.priceRed,fontSize:18,fontWeight:"bold",marginTop:4}}>?{p.price}</div>
     </div>
   );
 
   return (
-    <div style={{backgroundColor:"#fff",padding:20,marginBottom:20,borderRadius:4,position:"relative"}}>
+    <div style={{backgroundColor:"#fff",padding:20,marginBottom:0,borderRadius:4,position:"relative"}}>
       <h2 style={{fontSize:24,fontWeight:"700",marginBottom:16}}>{title}</h2>
       
       {/* Left Arrow */}
@@ -56,7 +56,7 @@ const ScrollSection = ({ title, products, navigate }) => {
         onMouseEnter={(e) => e.target.style.backgroundColor = "#f7f7f7"}
         onMouseLeave={(e) => e.target.style.backgroundColor = "#fff"}
       >
-        ‹
+        �
       </button>
 
       {/* Products Container */}
@@ -89,7 +89,7 @@ const ScrollSection = ({ title, products, navigate }) => {
         onMouseEnter={(e) => e.target.style.backgroundColor = "#f7f7f7"}
         onMouseLeave={(e) => e.target.style.backgroundColor = "#fff"}
       >
-        ›
+        �
       </button>
     </div>
   );
@@ -102,9 +102,10 @@ const Home = () => {
   const [currentSlide, setCurrentSlide] = useState(0);
 
   const banners = [
-    "https://images.unsplash.com/photo-1607082348824-0a96f2a4b9da?w=1500&h=600&fit=crop",
-    "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=1500&h=600&fit=crop",
-    "https://images.unsplash.com/photo-1560343090-f0409e92791a?w=1500&h=600&fit=crop"
+    "https://images.unsplash.com/photo-1441986300917-64674bd600d8?w=1500&h=600&fit=crop",
+    "https://images.unsplash.com/photo-1607082349566-187342175e2f?w=1500&h=600&fit=crop",
+    "https://images.unsplash.com/photo-1483985988355-763728e1935b?w=1500&h=600&fit=crop",
+    "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=1500&h=600&fit=crop"
   ];
 
   useEffect(() => {
@@ -130,7 +131,7 @@ const Home = () => {
   return (
     <div style={{backgroundColor:C.bg,minHeight:"100vh"}}>
       {/* Hero Carousel */}
-      <div style={{position:"relative",height:600,overflow:"hidden",marginBottom:20}}>
+      <div style={{position:"relative",height:650,overflow:"hidden",marginBottom:0}}>
         {banners.map((b,i)=>(
           <div key={i} style={{
             position:"absolute",
@@ -149,7 +150,7 @@ const Home = () => {
       <div style={{maxWidth:1500,margin:"-280px auto 0",padding:"0 16px 40px",position:"relative"}}>
         
         {/* Category Grid - 4 Columns */}
-        <div style={{display:"grid",gridTemplateColumns:"repeat(4, 1fr)",gap:20,marginBottom:20}}>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(4, 1fr)",gap:20,marginBottom:0}}>
           {[0,1,2,3].map(idx=>(
             <div key={idx} style={{backgroundColor:"#fff",padding:20,borderRadius:4}}>
               <h3 style={{fontSize:21,fontWeight:"700",marginBottom:16}}>{categories[idx]?.categoryname || "Shop by Category"}</h3>
@@ -170,7 +171,7 @@ const Home = () => {
         <ScrollSection title="Today's Deals" products={products.slice(0,10)} navigate={navigate} />
         
         {/* Another Category Grid */}
-        <div style={{display:"grid",gridTemplateColumns:"repeat(4, 1fr)",gap:20,marginBottom:20}}>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(4, 1fr)",gap:20,marginBottom:0}}>
           {[4,5,6,7].map(idx=>(
             <div key={idx} style={{backgroundColor:"#fff",padding:20,borderRadius:4}}>
               <h3 style={{fontSize:21,fontWeight:"700",marginBottom:16}}>{categories[idx]?.categoryname || "Discover More"}</h3>
@@ -192,14 +193,14 @@ const Home = () => {
 
         {/* Full Grid - Recommended */}
         <div style={{backgroundColor:"#fff",padding:20,borderRadius:4}}>
-          <h2 style={{fontSize:24,fontWeight:"700",marginBottom:20}}>Recommended for you</h2>
+          <h2 style={{fontSize:24,fontWeight:"700",marginBottom:0}}>Recommended for you</h2>
           <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill, minmax(180px, 1fr))",gap:16}}>
             {products.map(p=>(
               <div key={p.productid} onClick={()=>navigate(`/products/${p.productid}`)} style={{cursor:"pointer"}}>
                 <img src={p.imageurls?JSON.parse(p.imageurls)[0]:"https://via.placeholder.com/180"} style={{width:"100%",aspectRatio:"1",objectFit:"cover",borderRadius:4,marginBottom:8}}/>
                 <div style={{fontSize:14,marginBottom:4,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{p.name}</div>
-                <div style={{color:C.priceRed,fontSize:18,fontWeight:"bold"}}>₹{p.price}</div>
-                {p.mrp>p.price&&<div style={{fontSize:12,color:"#565959",textDecoration:"line-through"}}>₹{p.mrp}</div>}
+                <div style={{color:C.priceRed,fontSize:18,fontWeight:"bold"}}>?{p.price}</div>
+                {p.mrp>p.price&&<div style={{fontSize:12,color:"#565959",textDecoration:"line-through"}}>?{p.mrp}</div>}
               </div>
             ))}
           </div>
@@ -210,3 +211,4 @@ const Home = () => {
 };
 
 export default Home;
+
