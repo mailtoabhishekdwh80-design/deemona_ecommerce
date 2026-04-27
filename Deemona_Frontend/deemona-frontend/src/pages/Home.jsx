@@ -147,13 +147,7 @@ const Home = () => {
             justifyContent:"center"
           }}>
             <div style={{
-              backgroundColor:"rgba(0,0,0,0.6)",
-              color:"#fff",
-              padding:"20px 40px",
-              borderRadius:8,
-              fontSize:32,
-              fontWeight:"bold",
-              textAlign:"center"
+              position:"absolute",bottom:60,left:60,color:"#fff",fontSize:48,fontWeight:"700",textShadow:"2px 2px 8px rgba(0,0,0,0.8)",maxWidth:700,lineHeight:1.2
             }}>
               {b.text}
             </div>
@@ -290,7 +284,7 @@ const Home = () => {
         <div style={{backgroundColor:"#fff",padding:20,borderRadius:4,marginBottom:20}}>
           <h2 style={{fontSize:24,fontWeight:"700",marginBottom:20}}>Recommended for you</h2>
           <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill, minmax(180px, 1fr))",gap:16}}>
-            {products.map(p=>(
+            {products.slice(0,12).map(p=>(
               <div key={p.productid} onClick={()=>navigate(`/products/${p.productid}`)} style={{cursor:"pointer"}}>
                 <img src={p.imageurls?JSON.parse(p.imageurls)[0]:"https://via.placeholder.com/180"} style={{width:"100%",aspectRatio:"1",objectFit:"cover",borderRadius:4,marginBottom:8}}/>
                 <div style={{fontSize:14,marginBottom:4,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{p.name}</div>
@@ -306,3 +300,4 @@ const Home = () => {
 };
 
 export default Home;
+
