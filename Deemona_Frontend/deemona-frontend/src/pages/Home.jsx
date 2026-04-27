@@ -29,7 +29,7 @@ const ScrollSection = ({ title, products, navigate }) => {
   );
 
   return (
-    <div style={{backgroundColor:"#fff",padding:20,marginBottom:0,borderRadius:4,position:"relative"}}>
+    <div style={{backgroundColor:"#fff",padding:20,marginBottom:20,borderRadius:4,position:"relative"}}>
       <h2 style={{fontSize:24,fontWeight:"700",marginBottom:16}}>{title}</h2>
       
       {/* Left Arrow */}
@@ -150,9 +150,9 @@ const Home = () => {
       <div style={{maxWidth:1500,margin:"-280px auto 0",padding:"0 16px 40px",position:"relative"}}>
         
         {/* Category Grid - 4 Columns */}
-        <div style={{display:"grid",gridTemplateColumns:"repeat(4, 1fr)",gap:20,marginBottom:0}}>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(4, 1fr)",gap:20,marginBottom:20}}>
           {[0,1,2,3].map(idx=>(
-            <div key={idx} style={{backgroundColor:"#fff",padding:20,borderRadius:4}}>
+            <div key={idx} style={{backgroundColor:"#fff",padding:20,borderRadius:4,marginBottom:20}}>
               <h3 style={{fontSize:21,fontWeight:"700",marginBottom:16}}>{categories[idx]?.categoryname || "Shop by Category"}</h3>
               <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>
                 {products.slice(idx*4,idx*4+4).map(p=>(
@@ -171,9 +171,9 @@ const Home = () => {
         <ScrollSection title="Today's Deals" products={products.slice(0,10)} navigate={navigate} />
         
         {/* Another Category Grid */}
-        <div style={{display:"grid",gridTemplateColumns:"repeat(4, 1fr)",gap:20,marginBottom:0}}>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(4, 1fr)",gap:20,marginBottom:20}}>
           {[4,5,6,7].map(idx=>(
-            <div key={idx} style={{backgroundColor:"#fff",padding:20,borderRadius:4}}>
+            <div key={idx} style={{backgroundColor:"#fff",padding:20,borderRadius:4,marginBottom:20}}>
               <h3 style={{fontSize:21,fontWeight:"700",marginBottom:16}}>{categories[idx]?.categoryname || "Discover More"}</h3>
               <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>
                 {products.slice(idx*4,idx*4+4).map(p=>(
@@ -192,7 +192,7 @@ const Home = () => {
         <ScrollSection title="Top rated products" products={products.slice(5,15)} navigate={navigate} />
 
         {/* Full Grid - Recommended */}
-        <div style={{backgroundColor:"#fff",padding:20,borderRadius:4}}>
+        <div style={{backgroundColor:"#fff",padding:20,borderRadius:4,marginBottom:20}}>
           <h2 style={{fontSize:24,fontWeight:"700",marginBottom:0}}>Recommended for you</h2>
           <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill, minmax(180px, 1fr))",gap:16}}>
             {products.map(p=>(
@@ -211,6 +211,7 @@ const Home = () => {
 };
 
 export default Home;
+
 
 
 
