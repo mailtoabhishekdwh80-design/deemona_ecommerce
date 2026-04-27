@@ -43,6 +43,9 @@ export default function Checkout() {
         setSelAddr(defaultAddr);
       }
     };
+        setSelAddr(defaultAddr);
+      }
+    };
     fetchAddr();
   }, [user, navigate]);
 
@@ -313,6 +316,7 @@ export default function Checkout() {
     </div>
   );
 }
+
 
 
 
