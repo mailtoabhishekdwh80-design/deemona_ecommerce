@@ -129,7 +129,7 @@ const Home = () => {
   }, []);
 
   return (
-    <div style={{backgroundColor:'#EAEDED',minHeight:"100vh"}}>
+    <div style={{backgroundColor:'#EAEDED',minHeight:"100vh",padding:"20px 16px"}}>
       {/* Hero Carousel */}
       <div style={{position:"relative",height:650,overflow:"hidden",marginBottom:0}}>
         {banners.map((b,i)=>(
@@ -211,5 +211,6 @@ const Home = () => {
 };
 
 export default Home;
+
 
 
