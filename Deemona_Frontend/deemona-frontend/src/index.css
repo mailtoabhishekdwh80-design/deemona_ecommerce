@@ -91,3 +91,118 @@ a { text-decoration: none; color: inherit; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
 
 @media (max-width: 768px) { .container { padding: 0 12px; } }
+
+
+/* Mobile Responsive CSS for Deemona */
+/* Add this to the bottom of your index.css file */
+
+/* Tablets and smaller (≤768px) */
+@media (max-width: 768px) {
+  /* Main container padding */
+  body > div {
+    padding: 10px 8px !important;
+  }
+
+  /* Hero section */
+  div[style*="height:650"] {
+    height: 400px !important;
+  }
+
+  /* Hero text */
+  div[style*="fontSize:48"] {
+    font-size: 32px !important;
+    bottom: 40px !important;
+    left: 40px !important;
+    max-width: 400px !important;
+  }
+
+  /* Section cards */
+  div[style*="backgroundColor:#fff"][style*="padding:20"] {
+    padding: 12px !important;
+  }
+
+  /* Headings */
+  h2[style*="fontSize:24"] {
+    font-size: 18px !important;
+  }
+
+  h3[style*="fontSize:21"] {
+    font-size: 16px !important;
+  }
+
+  /* Product cards in horizontal scroll */
+  div[style*="minWidth:200"] {
+    min-width: 150px !important;
+  }
+
+  img[style*="width:200"] {
+    width: 150px !important;
+    height: 150px !important;
+  }
+
+  /* Text sizes */
+  div[style*="fontSize:14"] {
+    font-size: 12px !important;
+  }
+
+  div[style*="fontSize:18"][style*="priceRed"] {
+    font-size: 16px !important;
+  }
+
+  /* Grid layouts - 4 columns to 2 */
+  div[style*="repeat(4, 1fr)"] {
+    grid-template-columns: repeat(2, 1fr) !important;
+  }
+
+  /* Gap sizes */
+  div[style*="gap:20"] {
+    gap: 12px !important;
+  }
+}
+
+/* Phones (≤480px) */
+@media (max-width: 480px) {
+  /* Hero section - smaller */
+  div[style*="height:650"],
+  div[style*="height:400"] {
+    height: 300px !important;
+  }
+
+  /* Hero text - smaller */
+  div[style*="fontSize:48"],
+  div[style*="fontSize:32"] {
+    font-size: 24px !important;
+    bottom: 20px !important;
+    left: 20px !important;
+    max-width: 280px !important;
+  }
+
+  /* Remove negative margin on phones */
+  div[style*="-280px auto 0"] {
+    margin: 0 auto !important;
+  }
+
+  /* Product cards - smaller */
+  div[style*="minWidth:150"],
+  div[style*="minWidth:200"] {
+    min-width: 130px !important;
+  }
+
+  img[style*="width:150"],
+  img[style*="width:200"] {
+    width: 130px !important;
+    height: 130px !important;
+  }
+
+  /* All grids to single column */
+  div[style*="repeat(4, 1fr)"],
+  div[style*="repeat(2, 1fr)"] {
+    grid-template-columns: 1fr !important;
+  }
+
+  /* Recommended grid - 2 columns */
+  div[style*="minmax(180px, 1fr)"] {
+    grid-template-columns: repeat(2, 1fr) !important;
+  }
+}
+
