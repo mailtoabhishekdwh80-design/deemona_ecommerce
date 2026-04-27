@@ -9,40 +9,12 @@ import ProductCard from '../components/ProductCard.jsx';
 import Spinner from '../components/Spinner.jsx';
 
 export default function Product() {
-  const { id }     = useParams();
-  const navigate   = useNavigate();
-  const { addItem } = useCart();
-  const { isAuthed } = useAuth();
-  const { add: toast } = useToast();
-
-  const [product,  setProduct]  = useState(null);
-  const [reviews,  setReviews]  = useState([]);
-  const [qty,      setQty]      = useState(1);
-  const [tab,      setTab]      = useState('desc');
-  const [adding,   setAdding]   = useState(false);
-  const [loading,  setLoading]  = useState(true);
-  const [imgIdx,   setImgIdx]   = useState(0);
-  const [newRev,   setNewRev]   = useState({ Rating: 5, Comment: '' });
-  const [submitting,setSub]     = useState(false);
-
-  useEffect(() => {
-    setLoading(true);
-    window.scrollTo(0, 0);
-    Promise.all([Products.get(id), Products.reviews(id)])
-      .then(([p, r]) => {
-        setProduct(p.data); setReviews(r.data || []);
-      }).catch(() => navigate('/shop'))
-      .finally(() => setLoading(false));
-  }, [id]);
-
-  if (loading) return <Spinner full />;
-  if (!product) return null;
-
   const {
-    Name, Description, Price, MRP, Brand, CategoryName,
-    AverageRating, ReviewsCount, StockQuantity, Tags,
-    Weight, Dimensions, SKU, related = [],
-  } = product;
+      Name: nameFromAPI, Description, Price, MRP, Brand, CategoryName,
+      AverageRating, ReviewsCount, StockQuantity, Tags,
+      Weight, Dimensions, SKU, related = [],
+    } = product;
+    const Name = nameFromAPI || product.name || product.productname;
 
   const images = (() => {
     try { const raw = product.ImageURLs; const a = Array.isArray(raw) ? raw : JSON.parse(raw || '[]'); return Array.isArray(a) && a.length ? a : [null]; } catch(e) { return [null]; }
@@ -266,3 +238,4 @@ export default function Product() {
     </div>
   );
 }
+
