@@ -98,10 +98,10 @@ const Home = () => {
 
   // Responsive grid columns
   const gridCols = isPhone ? "1fr" : isMobile ? "repeat(2, 1fr)" : "repeat(4, 1fr)";
-  const heroHeight = isPhone ? 300 : isMobile ? 400 : 650;
-  const heroFontSize = isPhone ? 24 : isMobile ? 32 : 48;
-  const heroBottom = isPhone ? 20 : isMobile ? 40 : 60;
-  const heroLeft = isPhone ? 20 : isMobile ? 40 : 60;
+  const heroHeight = isPhone ? 200 : isMobile ? 250 : 650;
+  const heroFontSize = isPhone ? 18 : isMobile ? 24 : 48;
+  const heroBottom = isPhone ? 10 : isMobile ? 20 : 60;
+  const heroLeft = isPhone ? 15 : isMobile ? 30 : 60;
 
   const CategoryCard = ({ title, products, startIdx }) => (
     <div style={{backgroundColor:"#fff",padding:isMobile?12:20,borderRadius:4}}>
@@ -151,7 +151,7 @@ const Home = () => {
       </div>
 
       {/* Main Content */}
-      <div style={{maxWidth:1500,margin:isMobile?"0 auto":"-280px auto 0",position:"relative"}}>
+      <div style={{maxWidth:1500,margin:isMobile?"0 auto":"auto", marginTop:isMobile?0:-280,position:"relative"}}>
         
         {/* Category Grid 1 */}
         <div style={{display:"grid",gridTemplateColumns:gridCols,gap:isMobile?12:20,marginBottom:20}}>
@@ -205,3 +205,4 @@ const Home = () => {
 };
 
 export default Home;
+
