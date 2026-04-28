@@ -206,3 +206,33 @@ a { text-decoration: none; color: inherit; }
   }
 }
 
+
+/* CRITICAL: Prevent horizontal overflow on mobile */
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  overflow-x: hidden;
+  max-width: 100vw;
+}
+
+body > div,
+#root,
+#root > div {
+  max-width: 100vw;
+  overflow-x: hidden;
+}
+
+/* Ensure images never overflow */
+img {
+  max-width: 100%;
+  height: auto;
+}
+
+/* Fix for product grids on mobile */
+@media (max-width: 768px) {
+  div[style*="grid"] {
+    max-width: 100%;
+  }
+}
