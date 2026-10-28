@@ -112,7 +112,7 @@ const Home = () => {
 
     // 12 categories with at least 4 products, each loading its own 4 products
     loadCategories().then(async cats => {
-      const picked = cats.filter(c => c.count >= 4).slice(0, 12);
+      const picked = cats.filter(c => c.count == null || c.count >= 4).slice(0, 12);
       const cards = await Promise.all(picked.map(c =>
         Products.list({ category: c.name, limit: 4 })
           .then(d => ({ name: c.name, items: listOf(d) }))
