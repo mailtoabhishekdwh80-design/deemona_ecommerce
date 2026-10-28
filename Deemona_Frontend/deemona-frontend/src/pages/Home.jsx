@@ -1,7 +1,9 @@
 // pages/Home.jsx - Mobile Responsive Amazon-style Homepage
+// Category cards load their own products from the API, using real category names.
 import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
-import axios from "axios";
+import { Products } from "../api/index.js";
+import { loadCategories } from "../hooks/useCategories.js";
 
 const C = {
   orange: "#FF9900",
@@ -21,6 +23,27 @@ const useWindowSize = () => {
   return size;
 };
 
+
+// Field helpers: PostgreSQL returns lowercase column names, older rows may be capitalised.
+const pid   = p => p.productid ?? p.ProductID;
+const pname = p => p.name ?? p.Name ?? "";
+const price = p => Number(p.price ?? p.Price ?? 0);
+const mrp   = p => Number(p.mrp ?? p.MRP ?? 0);
+const PLACEHOLDER = "https://via.placeholder.com/200?text=Deemona";
+const pimg = p => {
+  const raw = p.imageurls ?? p.ImageURLs;
+  try {
+    const arr = Array.isArray(raw) ? raw : JSON.parse(raw || "[]");
+    return (Array.isArray(arr) && arr[0]) || PLACEHOLDER;
+  } catch { return typeof raw === "string" && raw.startsWith("http") ? raw : PLACEHOLDER; }
+};
+const inr = n => "₹" + Number(n || 0).toLocaleString("en-IN");
+const listOf = d => {
+  let rows = d?.data?.products ?? [];
+  if (Array.isArray(rows[0])) rows = rows[0];
+  return Array.isArray(rows) ? rows : [];
+};
+
 const ScrollSection = ({ title, products, navigate }) => {
   const scrollRef = useRef(null);
   const { width } = useWindowSize();
@@ -34,12 +57,14 @@ const ScrollSection = ({ title, products, navigate }) => {
   };
 
   const ProductCard = ({p}) => (
-    <div onClick={() => navigate(`/products/${p.productid}`)} style={{minWidth:isMobile?150:200,cursor:"pointer",marginRight:16,flexShrink:0}}>
-      <img src={p.imageurls?JSON.parse(p.imageurls)[0]:"https://via.placeholder.com/200"} style={{width:isMobile?150:200,height:isMobile?150:200,objectFit:"cover",borderRadius:4}}/>
-      <div style={{fontSize:isMobile?12:14,marginTop:8,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{p.name}</div>
-      <div style={{color:C.priceRed,fontSize:isMobile?16:18,fontWeight:"bold",marginTop:4}}>₹{p.price}</div>
+    <div onClick={() => navigate(`/products/${pid(p)}`)} style={{minWidth:isMobile?150:200,cursor:"pointer",marginRight:16,flexShrink:0}}>
+      <img src={pimg(p)} alt={pname(p)} loading="lazy" style={{width:isMobile?150:200,height:isMobile?150:200,objectFit:"cover",borderRadius:4}}/>
+      <div style={{fontSize:isMobile?12:14,marginTop:8,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{pname(p)}</div>
+      <div style={{color:C.priceRed,fontSize:isMobile?16:18,fontWeight:"bold",marginTop:4}}>{inr(price(p))}</div>
     </div>
   );
+
+  if (!products.length) return null;
 
   return (
     <div style={{backgroundColor:"#fff",padding:isMobile?12:20,marginBottom:20,borderRadius:4,position:"relative"}}>
@@ -54,16 +79,18 @@ const ScrollSection = ({ title, products, navigate }) => {
 
       <div ref={scrollRef} style={{display:"flex",overflowX:"auto",paddingBottom:8,scrollbarWidth:"none",msOverflowStyle:"none"}}>
         <style>{`div::-webkit-scrollbar { display: none; }`}</style>
-        {products.map(p => <ProductCard key={p.productid} p={p}/>)}
+        {products.map(p => <ProductCard key={pid(p)} p={p}/>)}
       </div>
     </div>
   );
 };
 
+const CARD_PREFIXES = ["", "Best sellers in ", "Deals on ", "Popular in ", "Explore ", "Top rated in ", "New in ", "Trending in "];
+
 const Home = () => {
   const navigate = useNavigate();
-  const [products, setProducts] = useState([]);
-  const [categories, setCategories] = useState([]);
+  const [products, setProducts] = useState([]);   // general feed for scroll sections
+  const [catCards, setCatCards] = useState([]);   // [{ name, items }] one per category
   const [currentSlide, setCurrentSlide] = useState(0);
   const { width } = useWindowSize();
   const isMobile = width <= 768;
@@ -77,46 +104,63 @@ const Home = () => {
   ];
 
   useEffect(() => {
-    const fetch = async () => {
-      try {
-        const [p, c] = await Promise.all([
-          axios.get(`${import.meta.env.VITE_API_URL}/products?limit=24`),
-          axios.get(`${import.meta.env.VITE_API_URL}/categories`)
-        ]);
-        const prods = p.data?.data?.products || [];
-        setProducts(prods);
-        const cats = c.data?.data || c.data || [];
-        setCategories(Array.isArray(cats) ? cats : (Array.isArray(cats[0]) ? cats[0] : []));
-      } catch (err) {
-        console.error(err);
-      }
-    };
-    fetch();
-    const int = setInterval(() => setCurrentSlide(p => (p + 1) % 4), 5000);
-    return () => clearInterval(int);
+    let alive = true;
+
+    Products.list({ limit: 40 })
+      .then(d => { if (alive) setProducts(listOf(d)); })
+      .catch(err => console.error("Home products:", err));
+
+    // 12 categories with at least 4 products, each loading its own 4 products
+    loadCategories().then(async cats => {
+      const picked = cats.filter(c => c.count >= 4).slice(0, 12);
+      const cards = await Promise.all(picked.map(c =>
+        Products.list({ category: c.name, limit: 4 })
+          .then(d => ({ name: c.name, items: listOf(d) }))
+          .catch(() => ({ name: c.name, items: [] }))
+      ));
+      if (alive) setCatCards(cards.filter(c => c.items.length > 0));
+    });
+
+    const int = setInterval(() => setCurrentSlide(p => (p + 1) % banners.length), 5000);
+    return () => { alive = false; clearInterval(int); };
   }, []);
 
-  // Responsive grid columns
-  const gridCols = isPhone ? "1fr" : isMobile ? "repeat(2, 1fr)" : "repeat(4, 1fr)";
+  // Responsive sizes
+  const gridCols = isPhone ? "repeat(2, 1fr)" : isMobile ? "repeat(2, 1fr)" : "repeat(4, 1fr)";
   const heroHeight = isPhone ? 200 : isMobile ? 250 : 650;
   const heroFontSize = isPhone ? 18 : isMobile ? 24 : 48;
   const heroBottom = isPhone ? 10 : isMobile ? 20 : 60;
   const heroLeft = isPhone ? 15 : isMobile ? 30 : 60;
 
-  const CategoryCard = ({ title, products, startIdx }) => (
-    <div style={{backgroundColor:"#fff",padding:isMobile?12:20,borderRadius:4}}>
-      <h3 style={{fontSize:isMobile?16:21,fontWeight:"700",marginBottom:16}}>{title}</h3>
-      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>
-        {products.slice(startIdx, startIdx+4).map(p=>(
-          <div key={p.productid} onClick={()=>navigate(`/products/${p.productid}`)} style={{cursor:"pointer"}}>
-            <img src={p.imageurls?JSON.parse(p.imageurls)[0]:"https://via.placeholder.com/150"} style={{width:"100%",aspectRatio:"1",objectFit:"cover",borderRadius:4,marginBottom:8}}/>
-            <div style={{fontSize:11,lineHeight:1.3}}>{p.name.slice(0,35)}</div>
-          </div>
-        ))}
+  const CategoryCard = ({ title, items, link }) => {
+    if (!items || items.length === 0) return null;
+    return (
+      <div style={{backgroundColor:"#fff",padding:isPhone?10:isMobile?12:20,borderRadius:4,display:"flex",flexDirection:"column"}}>
+        <h3 style={{fontSize:isPhone?14:isMobile?16:21,fontWeight:"700",marginBottom:isPhone?10:16,lineHeight:1.25}}>{title}</h3>
+        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:isPhone?8:12,flex:1}}>
+          {items.slice(0,4).map(p=>(
+            <div key={pid(p)} onClick={()=>navigate(`/products/${pid(p)}`)} style={{cursor:"pointer",minWidth:0}}>
+              <img src={pimg(p)} alt={pname(p)} loading="lazy" style={{width:"100%",aspectRatio:"1",objectFit:"cover",borderRadius:4,marginBottom:6}}/>
+              <div style={{fontSize:11,lineHeight:1.3,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{pname(p)}</div>
+            </div>
+          ))}
+        </div>
+        <div onClick={()=>navigate(link)} style={{color:C.link,fontSize:12,marginTop:12,cursor:"pointer"}}>See more</div>
       </div>
-      <div onClick={()=>navigate("/products")} style={{color:C.link,fontSize:12,marginTop:12,cursor:"pointer"}}>See more</div>
-    </div>
-  );
+    );
+  };
+
+  const catLink = name => `/shop/${encodeURIComponent(name)}`;
+  const catCard = (i) => {
+    const c = catCards[i];
+    if (!c) return null;
+    return <CategoryCard key={c.name} title={`${CARD_PREFIXES[i % CARD_PREFIXES.length]}${c.name}`} items={c.items} link={catLink(c.name)} />;
+  };
+  const Grid = ({ children }) => {
+    const cards = (Array.isArray(children) ? children : [children]).filter(Boolean);
+    if (!cards.length) return null;
+    return <div style={{display:"grid",gridTemplateColumns:gridCols,gap:isPhone?8:isMobile?12:20,marginBottom:20}}>{cards}</div>;
+  };
 
   return (
     <div style={{backgroundColor:C.bg,minHeight:"100vh",padding:isMobile?"10px 8px":"20px 16px"}}>
@@ -151,58 +195,45 @@ const Home = () => {
       </div>
 
       {/* Main Content */}
-      <div style={{maxWidth:1500,margin:isMobile?"0 auto":"auto", marginTop:isMobile?0:-280,position:"relative"}}>
-        
-        {/* Category Grid 1 */}
-        <div style={{display:"grid",gridTemplateColumns:gridCols,gap:isMobile?12:20,marginBottom:20}}>
-          <CategoryCard title="Top picks for you" products={products} startIdx={0} />
-          <CategoryCard title={categories[0]?.categoryname || "Electronics"} products={products} startIdx={4} />
-          {!isPhone && <CategoryCard title={categories[1]?.categoryname || "Fashion"} products={products} startIdx={8} />}
-          {!isPhone && <CategoryCard title="New arrivals" products={products} startIdx={12} />}
-        </div>
+      <div style={{maxWidth:1500,margin:"0 auto",marginTop:isMobile?0:-280,position:"relative"}}>
 
-        {/* Horizontal Scroll Sections */}
-        <ScrollSection title="Today's Deals" products={products.slice(0,10)} navigate={navigate} />
-        <ScrollSection title="Keep shopping for" products={products.slice(2,12)} navigate={navigate} />
+        {/* Grid 1: one general card + three categories */}
+        <Grid>
+          <CategoryCard title="Top picks for you" items={products.slice(0,4)} link="/shop" />
+          {catCard(0)}{catCard(1)}{catCard(2)}
+        </Grid>
 
-        {/* Category Grid 2 */}
-        <div style={{display:"grid",gridTemplateColumns:gridCols,gap:isMobile?12:20,marginBottom:20}}>
-          <CategoryCard title={`Best sellers in ${categories[2]?.categoryname || "Home"}`} products={products} startIdx={16} />
-          <CategoryCard title="Trending now" products={products} startIdx={4} />
-          {!isPhone && <CategoryCard title={`Deals on ${categories[3]?.categoryname || "Beauty"}`} products={products} startIdx={8} />}
-          {!isPhone && <CategoryCard title="Most wished for" products={products} startIdx={12} />}
-        </div>
+        <ScrollSection title="Today's Deals" products={products.filter(p => mrp(p) > price(p)).slice(0,12)} navigate={navigate} />
+        <ScrollSection title="Keep shopping for" products={products.slice(4,16)} navigate={navigate} />
 
-        {/* More Scroll Sections */}
-        <ScrollSection title="Inspired by your browsing history" products={products.slice(5,15)} navigate={navigate} />
-        <ScrollSection title="Best sellers in Electronics" products={products.slice(10,20)} navigate={navigate} />
+        {/* Grid 2 */}
+        <Grid>{catCard(3)}{catCard(4)}{catCard(5)}{catCard(6)}</Grid>
 
-        {/* Recommended - Responsive Grid */}
-        <div style={{backgroundColor:"#fff",padding:isMobile?12:20,borderRadius:4,marginBottom:20}}>
-          <h2 style={{fontSize:isMobile?18:24,fontWeight:"700",marginBottom:20}}>Recommended for you</h2>
-          <div style={{display:"grid",gridTemplateColumns:isPhone?"repeat(2, 1fr)":isMobile?"repeat(3, 1fr)":"repeat(auto-fill, minmax(180px, 1fr))",gap:isMobile?12:16}}>
-            {products.slice(0,12).map(p=>(
-              <div key={p.productid} onClick={()=>navigate(`/products/${p.productid}`)} style={{cursor:"pointer"}}>
-                <img src={p.imageurls?JSON.parse(p.imageurls)[0]:"https://via.placeholder.com/180"} style={{width:"100%",aspectRatio:"1",objectFit:"cover",borderRadius:4,marginBottom:8}}/>
-                <div style={{fontSize:isMobile?12:14,marginBottom:4,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{p.name}</div>
-                <div style={{color:C.priceRed,fontSize:isMobile?16:18,fontWeight:"bold"}}>₹{p.price}</div>
-                {p.mrp>p.price&&<div style={{fontSize:11,color:"#565959",textDecoration:"line-through"}}>₹{p.mrp}</div>}
-              </div>
-            ))}
+        <ScrollSection title="Inspired by your browsing history" products={products.slice(16,28)} navigate={navigate} />
+        {catCards[0] && <ScrollSection title={`Best sellers in ${catCards[0].name}`} products={products.slice(28,40)} navigate={navigate} />}
+
+        {/* Recommended - 2 rows */}
+        {products.length > 0 && (
+          <div style={{backgroundColor:"#fff",padding:isMobile?12:20,borderRadius:4,marginBottom:20}}>
+            <h2 style={{fontSize:isMobile?18:24,fontWeight:"700",marginBottom:20}}>Recommended for you</h2>
+            <div style={{display:"grid",gridTemplateColumns:isPhone?"repeat(2, 1fr)":isMobile?"repeat(3, 1fr)":"repeat(6, 1fr)",gap:isMobile?12:16}}>
+              {products.slice(0,12).map(p=>(
+                <div key={pid(p)} onClick={()=>navigate(`/products/${pid(p)}`)} style={{cursor:"pointer",minWidth:0}}>
+                  <img src={pimg(p)} alt={pname(p)} loading="lazy" style={{width:"100%",aspectRatio:"1",objectFit:"cover",borderRadius:4,marginBottom:8}}/>
+                  <div style={{fontSize:isMobile?12:14,marginBottom:4,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{pname(p)}</div>
+                  <div style={{color:C.priceRed,fontSize:isMobile?16:18,fontWeight:"bold"}}>{inr(price(p))}</div>
+                  {mrp(p)>price(p)&&<div style={{fontSize:11,color:"#565959",textDecoration:"line-through"}}>{inr(mrp(p))}</div>}
+                </div>
+              ))}
+            </div>
           </div>
-        </div>
+        )}
 
-        {/* Additional Category Groups */}
-        <div style={{display:"grid",gridTemplateColumns:gridCols,gap:isMobile?12:20,marginBottom:20}}>
-          <CategoryCard title={`Explore more in ${categories[4]?.categoryname || "Sports"}`} products={products} startIdx={12} />
-          <CategoryCard title="Frequently repurchased" products={products} startIdx={16} />
-          {!isPhone && <CategoryCard title={`Popular in ${categories[5]?.categoryname || "Kitchen"}`} products={products} startIdx={20} />}
-          {!isPhone && <CategoryCard title="Great value picks" products={products} startIdx={0} />}
-        </div>
+        {/* Grid 3 */}
+        <Grid>{catCard(7)}{catCard(8)}{catCard(9)}{catCard(10)}</Grid>
       </div>
     </div>
   );
 };
 
 export default Home;
-

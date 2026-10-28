@@ -3,20 +3,10 @@ import { Link, useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext.jsx";
 import { useCart } from "../context/CartContext.jsx";
 import { Search } from "../api/index.js";
+import useCategories from "../hooks/useCategories.js";
 
-const CATEGORIES = [
-  "Electronics","Mobiles","Computers","Cameras","Audio","TVs",
-  "Clothing","Footwear","Watches","Bags & Luggage","Jewellery",
-  "Books","Home Decor","Home Appliances","Kitchen","Furniture","Garden",
-  "Gym Accessories","Sports","Medicines & Health","Beauty","Personal Care",
-  "Baby Products","Toys & Games","Groceries","Pet Supplies",
-  "Musical Instruments","Automotive","Office Supplies","Stationery",
-  "Gaming","Smart Home","Health & Wellness","Daily Essentials",
-  "Vitamins & Supplements","Yoga & Meditation","Travel Accessories",
-  "Photography","Ready to Eat","Organic & Natural","Mobile Accessories",
-  "Computer Accessories","Accessible Living","Tools & Home Improvement",
-  "Baby Care & Maternity","Identity & Expression",
-];
+// Category names now come from the database (see hooks/useCategories.js),
+// so every menu link matches a real category.
 
 const LANGUAGES = [
   { code: "EN", label: "English - EN" },
@@ -447,7 +437,6 @@ const navLink = {
 };
 
 export default function Navbar() {
-  console.log('Navbar v3 - mobile menu fix loaded');
   const { isAuthed, isAdmin, user, logout } = useAuth();
   const { count } = useCart();
   const navigate = useNavigate();
@@ -458,12 +447,18 @@ export default function Navbar() {
   const [showSugg, setShowSugg] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const debounceRef = useRef();
+  const categories = useCategories();
+  const catNames = categories.map(c => c.name);
 
   const handleLogout = () => { logout(); navigate("/"); };
 
   const handleSearch = (e) => {
     e.preventDefault();
-    if (search.trim()) navigate(`/shop?search=${encodeURIComponent(search.trim())}`);
+    const q = search.trim();
+    if (!q) return;
+    setShowSugg(false);
+    const base = catFilter !== "All" ? `/shop/${encodeURIComponent(catFilter)}` : "/shop";
+    navigate(`${base}?q=${encodeURIComponent(q)}`);
   };
 
   const onSearchChange = (val) => {
@@ -472,8 +467,12 @@ export default function Navbar() {
     if (val.length < 2) { setSuggestions([]); setShowSugg(false); return; }
     debounceRef.current = setTimeout(async () => {
       try {
-        const d = await Search.suggest(val);
-        setSuggestions(d.data?.suggestions || []);
+        const d = await Search.autocomplete(val);
+        const rows = Array.isArray(d?.data) ? d.data : (d?.data?.suggestions || []);
+        setSuggestions(rows.map(r => ({
+          id:   r.productid ?? r.ProductID,
+          name: r.name ?? r.Name ?? r.productname ?? r.ProductName,
+        })).filter(r => r.id != null && r.name).slice(0, 8));
         setShowSugg(true);
       } catch { setSuggestions([]); }
     }, 300);
@@ -495,10 +494,10 @@ export default function Navbar() {
 
         {/* Search Bar - LIMITED WIDTH */}
         <form onSubmit={handleSearch} style={{ flex: 1, maxWidth: 650, display: "flex", position: "relative", minWidth: 0 }}>
-          <select value={catFilter} onChange={e => { setCatFilter(e.target.value); if(e.target.value !== 'All') navigate(`/shop/${encodeURIComponent(e.target.value)}`); else navigate('/shop'); }}
+          <select value={catFilter} onChange={e => { const v = e.target.value; setCatFilter(v); const q = search.trim() ? `?q=${encodeURIComponent(search.trim())}` : ""; navigate(v !== "All" ? `/shop/${encodeURIComponent(v)}${q}` : `/shop${q}`); }}
             style={{ padding: "0 6px", background: "#f3f3f3", border: "none", borderRadius: "4px 0 0 4px", fontSize: 11, cursor: "pointer", flexShrink: 0, width: 45 }}>
             <option value="All">All</option>
-            {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+            {catNames.map(c => <option key={c} value={c}>{c}</option>)}
           </select>
           <div style={{ flex: 1, position: "relative" }}>
             <input value={search} onChange={e => onSearchChange(e.target.value)}
@@ -509,11 +508,11 @@ export default function Navbar() {
             {showSugg && suggestions.length > 0 && (
               <div style={{ position: "absolute", top: "100%", left: 0, right: 0, background: "#fff", border: "1px solid #ddd", borderRadius: "0 0 4px 4px", zIndex: 1000, boxShadow: "0 4px 12px rgba(0,0,0,.15)" }}>
                 {suggestions.map((s, i) => (
-                  <div key={i} onClick={() => { setSearch(s.Name); setShowSugg(false); navigate(`/product/${s.ProductID}`); }}
+                  <div key={s.id ?? i} onClick={() => { setSearch(s.name); setShowSugg(false); navigate(`/products/${s.id}`); }}
                     style={{ padding: "10px 14px", cursor: "pointer", fontSize: 14, color: "#0F1111", borderBottom: "1px solid #f5f5f5" }}
                     onMouseEnter={e => e.currentTarget.style.background = "#f7f8f8"}
                     onMouseLeave={e => e.currentTarget.style.background = "#fff"}
-                  >{s.Name}</div>
+                  >{s.name}</div>
                 ))}
               </div>
             )}
@@ -556,7 +555,7 @@ export default function Navbar() {
             style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 12px", color: "#fff", background: "none", border: "none", cursor: "pointer", fontWeight: 700, fontSize: 13, whiteSpace: "nowrap", flexShrink: 0 }}>
             ☰ All
           </button>
-          {CATEGORIES.map(cat => (
+          {catNames.map(cat => (
             <Link key={cat} to={`/shop/${encodeURIComponent(cat)}`}
               style={{ padding: "8px 10px", color: "#fff", textDecoration: "none", fontSize: 13, whiteSpace: "nowrap", flexShrink: 0, display: "block" }}
               onMouseEnter={e => { e.currentTarget.style.outline = "1px solid #fff"; e.currentTarget.style.borderRadius = "3px"; }}
@@ -576,9 +575,9 @@ export default function Navbar() {
               All Categories
               <button onClick={() => setMobileMenuOpen(false)} style={{ background: "none", border: "none", color: "#fff", fontSize: 20, cursor: "pointer" }}>✕</button>
             </div>
-            {CATEGORIES.map(cat => (
+            {catNames.map(cat => (
               <button key={cat}
-                onClick={() => { console.log('Navigating to:', `/shop/${encodeURIComponent(cat)}`); setMobileMenuOpen(false); navigate(`/shop/${encodeURIComponent(cat)}`); }}
+                onClick={() => { setMobileMenuOpen(false); navigate(`/shop/${encodeURIComponent(cat)}`); }}
                 style={{ display: "block", width: "100%", textAlign: "left", padding: "12px 16px", color: "#0F1111", background: "none", border: "none", borderBottom: "1px solid #f5f5f5", fontSize: 14, cursor: "pointer" }}
                 onMouseEnter={e => e.currentTarget.style.background = "#f7f8f8"}
                 onMouseLeave={e => e.currentTarget.style.background = "none"}
