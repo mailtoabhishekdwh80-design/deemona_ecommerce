@@ -2,7 +2,21 @@
 // Every product fact the assistant states comes from these queries, so it
 // cannot invent products, prices or stock.
 'use strict';
-const pool = require('../config/db');
+const db = require('../config/db');
+
+// Works with a pg Pool (query → { rows }), a module exporting { pool },
+// or the mysql2-style wrapper (execute → [rows]).
+const conn = db && (db.query || db.execute) ? db : (db && (db.pool || db.default)) || db;
+const pool = {
+  async query(sql, params = []) {
+    if (typeof conn.query === 'function') return conn.query(sql, params);
+    if (typeof conn.execute === 'function') { const [rows] = await conn.execute(sql, params); return { rows }; }
+    throw new Error('config/db does not export a usable database pool');
+  },
+};
+
+// Flag columns may be boolean or 0/1 numbers after the MySQL migration.
+const isTrue = col => `COALESCE(${col}::text, '1') IN ('true', 't', '1')`;
 
 const num = v => (v == null ? null : Number(v));
 
@@ -34,7 +48,7 @@ const PRODUCT_COLS = `p.productid, p.name, p.brand, p.price, p.mrp, p.averagerat
   p.stockquantity, p.imageurls, p.description, c.categoryname`;
 
 const SORTS = {
-  relevance:  'p.isfeatured DESC NULLS LAST, p.averagerating DESC NULLS LAST',
+  relevance:  `${isTrue('p.isfeatured')} DESC, p.averagerating DESC NULLS LAST`,
   price_asc:  'p.price ASC',
   price_desc: 'p.price DESC',
   rating:     'p.averagerating DESC NULLS LAST, p.reviewscount DESC NULLS LAST',
@@ -104,7 +118,7 @@ async function searchProducts(a = {}) {
   const run = async (matchAll) => {
     const params = [];
     const add = v => { params.push(v); return `$${params.length}`; };
-    const where = ['p.isactive = true', '(p.showpublicly = true OR p.showpublicly IS NULL)'];
+    const where = [isTrue('p.isactive'), isTrue('p.showpublicly')];
 
     const words = String(a.query || '').toLowerCase().split(/\s+/).filter(w => w.length > 1).slice(0, 5);
     const wordConds = words.map(w => {
@@ -139,7 +153,7 @@ async function getProducts(ids) {
   const { rows } = await pool.query(
     `SELECT ${PRODUCT_COLS}, p.weight, p.dimensions, p.tags
      FROM products p LEFT JOIN categories c ON c.categoryid = p.categoryid
-     WHERE p.productid = ANY($1::int[]) AND p.isactive = true`,
+     WHERE p.productid = ANY($1::int[]) AND ${isTrue('p.isactive')}`,
     [list]
   );
   return rows;
@@ -148,7 +162,7 @@ async function getProducts(ids) {
 async function listCategories() {
   const { rows } = await pool.query(
     `SELECT c.categoryname, COUNT(p.productid)::int AS products
-     FROM categories c JOIN products p ON p.categoryid = c.categoryid AND p.isactive = true
+     FROM categories c JOIN products p ON p.categoryid = c.categoryid AND ${isTrue('p.isactive')}
      GROUP BY c.categoryname ORDER BY c.categoryname`
   );
   return rows.map(r => ({ name: r.categoryname, products: r.products }));
@@ -170,7 +184,7 @@ async function viewCart(userId) {
 async function addToCart(userId, productId, quantity = 1) {
   const qty = Math.min(Math.max(parseInt(quantity, 10) || 1, 1), 10);
   const { rows: [prod] } = await pool.query(
-    'SELECT productid, name, price, stockquantity FROM products WHERE productid = $1 AND isactive = true',
+    `SELECT productid, name, price, stockquantity FROM products WHERE productid = $1 AND ${isTrue('isactive')}`,
     [Number(productId)]
   );
   if (!prod) return { ok: false, error: 'Product not found or unavailable' };
