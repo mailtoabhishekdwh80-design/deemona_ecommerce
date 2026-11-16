@@ -85,6 +85,7 @@ async function runAnthropic({ system, messages, tools, emit }) {
   const toolDefs = TOOLS.map(t => ({ name: t.name, description: t.description, input_schema: t.parameters }));
   const msgs = messages.map(m => ({ role: m.role, content: m.content }));
 
+  const said = [];   // text the model writes at any step (it often explains before showing cards)
   for (let step = 0; step < MAX_STEPS; step++) {
     const res = await postJSON(
       'https://api.anthropic.com/v1/messages',
@@ -94,7 +95,8 @@ async function runAnthropic({ system, messages, tools, emit }) {
     const blocks = res.content || [];
     const calls = blocks.filter(b => b.type === 'tool_use');
     const text = blocks.filter(b => b.type === 'text').map(b => b.text).join('').trim();
-    if (!calls.length) return text;
+    if (text) said.push(text);
+    if (!calls.length) return said.join('\n\n');
 
     msgs.push({ role: 'assistant', content: blocks });
     const results = [];
@@ -104,7 +106,7 @@ async function runAnthropic({ system, messages, tools, emit }) {
     }
     msgs.push({ role: 'user', content: results });
   }
-  return '';
+  return said.join('\n\n');
 }
 
 // ── OpenAI tool loop ──────────────────────────────────────────────────────
@@ -114,6 +116,7 @@ async function runOpenAI({ system, messages, tools, emit }) {
     function: { name: t.name, description: t.description, parameters: t.parameters },
   }));
   const msgs = [{ role: 'system', content: system }, ...messages];
+  const said = [];
 
   for (let step = 0; step < MAX_STEPS; step++) {
     const res = await postJSON(
@@ -123,7 +126,8 @@ async function runOpenAI({ system, messages, tools, emit }) {
     );
     const msg = res.choices?.[0]?.message || {};
     const calls = msg.tool_calls || [];
-    if (!calls.length) return (msg.content || '').trim();
+    if (msg.content && msg.content.trim()) said.push(msg.content.trim());
+    if (!calls.length) return said.join('\n\n');
 
     msgs.push({ role: 'assistant', content: msg.content || null, tool_calls: calls });
     for (const c of calls) {
@@ -133,7 +137,7 @@ async function runOpenAI({ system, messages, tools, emit }) {
       msgs.push({ role: 'tool', tool_call_id: c.id, content: await tools.run(c.function?.name, input) });
     }
   }
-  return '';
+  return said.join('\n\n');
 }
 
 // ── Entry point ───────────────────────────────────────────────────────────
