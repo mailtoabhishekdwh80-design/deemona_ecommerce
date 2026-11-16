@@ -3,6 +3,7 @@ import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import Navbar    from './components/Navbar.jsx';
 import Footer    from './components/Footer.jsx';
 import Spinner   from './components/Spinner.jsx';
+import ChatWidget from './components/ChatWidget.jsx';
 import { useAuth } from './context/AuthContext.jsx';
 
 // Lazy-load pages for code splitting
@@ -102,6 +103,7 @@ export default function App() {
         </Suspense>
       </main>
       {!hideFooter && <Footer />}
+      <ChatWidget />
     </div>
   );
 }

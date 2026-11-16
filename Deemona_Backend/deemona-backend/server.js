@@ -32,6 +32,7 @@ const inventoryRoutes = require('./routes/inventory');
 const { limiters }    = require('./middleware');
 const jobs            = require('./services/jobs');
 
+
 const app  = express();
 const PORT = process.env.PORT || 3000;
 
@@ -97,6 +98,7 @@ app.use('/api',           commerceRoutes);
 app.use('/api/payments',  paymentRoutes);
 app.use('/api',           extrasRoutes);
 app.use('/api',           missingRoutes);
+app.use('/api/ai', require('./routes/ai'));
 
 // 404
 app.use('/api/*', (req, res) => {
