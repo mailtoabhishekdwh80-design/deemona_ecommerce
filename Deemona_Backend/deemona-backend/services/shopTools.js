@@ -7,11 +7,19 @@ const db = require('../config/db');
 // Works with a pg Pool (query → { rows }), a module exporting { pool },
 // or the mysql2-style wrapper (execute → [rows]).
 const conn = db && (db.query || db.execute) ? db : (db && (db.pool || db.default)) || db;
+// Accepts pg's { rows }, mysql2-style [rows, fields], or a plain rows array.
+const toRows = r => {
+  if (Array.isArray(r)) return Array.isArray(r[0]) ? r[0] : r;
+  return (r && Array.isArray(r.rows)) ? r.rows : [];
+};
+
 const pool = {
   async query(sql, params = []) {
-    if (typeof conn.query === 'function') return conn.query(sql, params);
-    if (typeof conn.execute === 'function') { const [rows] = await conn.execute(sql, params); return { rows }; }
-    throw new Error('config/db does not export a usable database pool');
+    let result;
+    if (typeof conn.query === 'function') result = await conn.query(sql, params);
+    else if (typeof conn.execute === 'function') result = await conn.execute(sql, params);
+    else throw new Error('config/db does not export a usable database pool');
+    return { rows: toRows(result) };
   },
 };
 
@@ -58,7 +66,7 @@ const SORTS = {
 const TOOLS = [
   {
     name: 'search_products',
-    description: 'Search the Deemona catalogue. Use short product keywords in query (e.g. "smartphone", "running shoes", "air fryer"), not full sentences. Use min_price/max_price for budgets in rupees.',
+    description: 'Search the Deemona catalogue. Use short product keywords in query (e.g. "smartphone", "running shoes", "air fryer"), not full sentences. Use min_price/max_price for budgets in rupees. Always set category when the request clearly belongs to one, so unrelated items are excluded: phones → "Mobiles", laptops → "Laptops & Computers", TVs → "TVs & Home Entertainment", headphones/speakers → "Audio", cameras → "Photography", smartwatches → "Watches & Wearables", shoes → "Footwear". Call list_categories if unsure. For a category-only search, query can be empty.',
     parameters: {
       type: 'object',
       properties: {
