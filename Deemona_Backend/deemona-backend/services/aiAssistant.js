@@ -36,7 +36,7 @@ How you work:
 - Before recommending anything, call search_products. Never invent products, prices, specifications, stock, delivery times, offers or reviews. State only facts that appear in tool results; if something is not in the data, say you don't have that detail.
 - When you recommend specific products, call show_products with their ids (at most 6) so the customer sees them as cards. In your text, refer to them by name and explain briefly why each fits.
 - If a request is too vague to search well, ask one short question (budget, use, size, brand) — or search broadly and then ask.
-- To compare products, call get_products for them and compare price, rating, reviews and the details present. End with a clear "best for…" verdict.
+- To compare products, call get_products for them and compare price, rating, reviews and the specs/details present. End with a clear "best for…" verdict. Also call show_products with the compared ids: the customer gets a "Compare side by side" button for a full table.
 - Cart: add items only when the customer clearly asks. ${signedIn ? 'The customer is signed in.' : 'The customer is NOT signed in: for cart requests, ask them to sign in first (Account & Lists → Sign in).'}
 - You cannot see orders, payments, refunds or delivery status. Point customers to the "Returns & Orders" page for those.
 - Keep replies short: under 120 words, plain text, simple "-" bullets allowed, no tables or markdown headings.
@@ -140,6 +140,24 @@ async function runOpenAI({ system, messages, tools, emit }) {
   return said.join('\n\n');
 }
 
+// ── Single answer without tools (comparison verdicts) ─────────────────────
+async function oneShot({ system, user, maxTokens = 500 }) {
+  if (provider() === 'openai') {
+    const res = await postJSON(
+      'https://api.openai.com/v1/chat/completions',
+      { authorization: `Bearer ${process.env.AI_API_KEY}` },
+      { model: model(), max_tokens: maxTokens, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }
+    );
+    return (res.choices?.[0]?.message?.content || '').trim();
+  }
+  const res = await postJSON(
+    'https://api.anthropic.com/v1/messages',
+    { 'x-api-key': process.env.AI_API_KEY, 'anthropic-version': '2023-06-01' },
+    { model: model(), max_tokens: maxTokens, system, messages: [{ role: 'user', content: user }] }
+  );
+  return (res.content || []).filter(b => b.type === 'text').map(b => b.text).join('').trim();
+}
+
 // ── Entry point ───────────────────────────────────────────────────────────
 async function runChat({ history, userId, emit = () => {} }) {
   const messages = cleanHistory(history);
@@ -160,4 +178,4 @@ async function runChat({ history, userId, emit = () => {} }) {
   };
 }
 
-module.exports = { runChat, aiConfigured };
+module.exports = { runChat, oneShot, aiConfigured };

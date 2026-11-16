@@ -4,6 +4,9 @@ import Navbar    from './components/Navbar.jsx';
 import Footer    from './components/Footer.jsx';
 import Spinner   from './components/Spinner.jsx';
 import ChatWidget from './components/ChatWidget.jsx';
+import ActivityTracker from './components/ActivityTracker.jsx';
+import ProductRecos from './components/ProductRecos.jsx';
+import { CompareProvider, CompareBar } from './context/CompareContext.jsx';
 import { useAuth } from './context/AuthContext.jsx';
 
 // Lazy-load pages for code splitting
@@ -19,6 +22,7 @@ const Orders      = lazy(() => import('./pages/Orders.jsx'));
 const OrderDetail = lazy(() => import('./pages/OrderDetail.jsx'));
 const Wishlist    = lazy(() => import('./pages/Wishlist.jsx'));
 const NotFound    = lazy(() => import('./pages/NotFound.jsx'));
+const Compare     = lazy(() => import('./pages/Compare.jsx'));
 const Terms       = lazy(() => import('./pages/legal/Terms.jsx'));
 const Privacy     = lazy(() => import('./pages/legal/Privacy.jsx'));
 const AUP         = lazy(() => import('./pages/legal/AUP.jsx'));
@@ -61,7 +65,9 @@ export default function App() {
   const hideFooter = NO_FOOTER.some(p => pathname.startsWith(p));
 
   return (
+    <CompareProvider>
     <div className="app">
+      <ActivityTracker />
       <Navbar />
       <main>
         <Suspense fallback={<Spinner full />}>
@@ -73,6 +79,7 @@ export default function App() {
             <Route path="/product/:id"  element={<Product />} />
             <Route path="/products/:id"  element={<ProductDetail />} />
             <Route path="/search"       element={<Shop />} />
+            <Route path="/compare"      element={<Compare />} />
 
             {/* Auth */}
             <Route path="/auth"         element={<RedirectIfAuthed><Auth /></RedirectIfAuthed>} />
@@ -101,9 +108,12 @@ export default function App() {
             <Route path="*" element={<NotFound />} />
           </Routes>
         </Suspense>
+        <ProductRecos />
       </main>
       {!hideFooter && <Footer />}
       <ChatWidget />
+      <CompareBar />
     </div>
+    </CompareProvider>
   );
 }

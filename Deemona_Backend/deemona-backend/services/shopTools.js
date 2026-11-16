@@ -2,29 +2,8 @@
 // Every product fact the assistant states comes from these queries, so it
 // cannot invent products, prices or stock.
 'use strict';
-const db = require('../config/db');
-
-// Works with a pg Pool (query → { rows }), a module exporting { pool },
-// or the mysql2-style wrapper (execute → [rows]).
-const conn = db && (db.query || db.execute) ? db : (db && (db.pool || db.default)) || db;
-// Accepts pg's { rows }, mysql2-style [rows, fields], or a plain rows array.
-const toRows = r => {
-  if (Array.isArray(r)) return Array.isArray(r[0]) ? r[0] : r;
-  return (r && Array.isArray(r.rows)) ? r.rows : [];
-};
-
-const pool = {
-  async query(sql, params = []) {
-    let result;
-    if (typeof conn.query === 'function') result = await conn.query(sql, params);
-    else if (typeof conn.execute === 'function') result = await conn.execute(sql, params);
-    else throw new Error('config/db does not export a usable database pool');
-    return { rows: toRows(result) };
-  },
-};
-
-// Flag columns may be boolean or 0/1 numbers after the MySQL migration.
-const isTrue = col => `COALESCE(${col}::text, '1') IN ('true', 't', '1')`;
+const { query, isTrue, hasSpecs } = require('./sql');
+const pool = { query: async (sql, params) => ({ rows: await query(sql, params) }) };
 
 const num = v => (v == null ? null : Number(v));
 
@@ -49,7 +28,7 @@ const shape = (r, long = false) => ({
   inStock: Number(r.stockquantity) > 0,
   image: firstImage(r.imageurls),
   description: r.description ? String(r.description).slice(0, long ? 1200 : 240) : null,
-  ...(long ? { weight: r.weight || null, dimensions: r.dimensions || null, tags: r.tags || null } : {}),
+  ...(long ? { weight: r.weight || null, dimensions: r.dimensions || null, tags: r.tags || null, specs: r.specs || null } : {}),
 });
 
 const PRODUCT_COLS = `p.productid, p.name, p.brand, p.price, p.mrp, p.averagerating, p.reviewscount,
@@ -81,7 +60,7 @@ const TOOLS = [
   },
   {
     name: 'get_products',
-    description: 'Get full details of up to 4 products by id. Use before comparing products or answering detailed questions.',
+    description: 'Get full details of up to 4 products by id, including structured specs when available. Use before comparing products or answering detailed questions.',
     parameters: {
       type: 'object',
       properties: { product_ids: { type: 'array', items: { type: 'integer' }, maxItems: 4 } },
@@ -123,15 +102,16 @@ const TOOLS = [
 
 // ── Implementations ───────────────────────────────────────────────────────
 async function searchProducts(a = {}) {
-  const run = async (matchAll) => {
+  const run = async (matchAll, useWords = true) => {
     const params = [];
     const add = v => { params.push(v); return `$${params.length}`; };
     const where = [isTrue('p.isactive'), isTrue('p.showpublicly')];
 
-    const words = String(a.query || '').toLowerCase().split(/\s+/).filter(w => w.length > 1).slice(0, 5);
+    const words = useWords ? String(a.query || '').toLowerCase().split(/\s+/).filter(w => w.length > 1).slice(0, 5) : [];
     const wordConds = words.map(w => {
       const ph = add(`%${w}%`);
-      return `(p.name ILIKE ${ph} OR p.brand ILIKE ${ph} OR p.tags ILIKE ${ph} OR c.categoryname ILIKE ${ph})`;
+      return `(p.name ILIKE ${ph} OR p.brand ILIKE ${ph} OR p.tags::text ILIKE ${ph}
+               OR c.categoryname ILIKE ${ph} OR p.description ILIKE ${ph})`;
     });
     if (wordConds.length) where.push(`(${wordConds.join(matchAll ? ' AND ' : ' OR ')})`);
     if (a.category)          where.push(`c.categoryname ILIKE ${add(`%${a.category}%`)}`);
@@ -139,11 +119,14 @@ async function searchProducts(a = {}) {
     if (a.max_price != null) where.push(`p.price <= ${add(Number(a.max_price))}`);
 
     const limit = Math.min(Math.max(parseInt(a.limit, 10) || 6, 1), 10);
+    // Products whose name matches a keyword rank above description-only matches.
+    const nameBoost = words.length
+      ? `(${words.map((_, i) => `p.name ILIKE $${i + 1}`).join(' OR ')}) DESC, ` : '';
     const { rows } = await pool.query(
       `SELECT ${PRODUCT_COLS}
        FROM products p LEFT JOIN categories c ON c.categoryid = p.categoryid
        WHERE ${where.join(' AND ')}
-       ORDER BY ${SORTS[a.sort] || SORTS.relevance}
+       ORDER BY ${nameBoost}${SORTS[a.sort] || SORTS.relevance}
        LIMIT ${limit}`,
       params
     );
@@ -151,15 +134,20 @@ async function searchProducts(a = {}) {
   };
 
   let { rows, multiWord } = await run(true);
+  let note;
   if (!rows.length && multiWord) ({ rows } = await run(false));   // loosen: any keyword
-  return { count: rows.length, products: rows.map(r => shape(r)) };
+  if (!rows.length && a.query && a.category) {                    // keywords too narrow: whole category
+    ({ rows } = await run(true, false));
+    if (rows.length) note = `No exact keyword match; showing ${a.category} products in range instead.`;
+  }
+  return { count: rows.length, ...(note ? { note } : {}), products: rows.map(r => shape(r)) };
 }
 
 async function getProducts(ids) {
   const list = (Array.isArray(ids) ? ids : []).map(Number).filter(Number.isInteger).slice(0, 6);
   if (!list.length) return [];
   const { rows } = await pool.query(
-    `SELECT ${PRODUCT_COLS}, p.weight, p.dimensions, p.tags
+    `SELECT ${PRODUCT_COLS}, p.weight, p.dimensions, p.tags${(await hasSpecs()) ? ', p.specs' : ''}
      FROM products p LEFT JOIN categories c ON c.categoryid = p.categoryid
      WHERE p.productid = ANY($1::int[]) AND ${isTrue('p.isactive')}`,
     [list]
@@ -170,7 +158,7 @@ async function getProducts(ids) {
 async function listCategories() {
   const { rows } = await pool.query(
     `SELECT c.categoryname, COUNT(p.productid)::int AS products
-     FROM categories c JOIN products p ON p.categoryid = c.categoryid AND ${isTrue('p.isactive')}
+     FROM categories c JOIN products p ON p.categoryid = c.categoryid AND ${isTrue('p.isactive')} AND ${isTrue('p.showpublicly')}
      GROUP BY c.categoryname ORDER BY c.categoryname`
   );
   return rows.map(r => ({ name: r.categoryname, products: r.products }));
@@ -216,6 +204,10 @@ async function addToCart(userId, productId, quantity = 1) {
       [cart.cartid, prod.productid, qty, prod.price]
     );
   }
+  pool.query(
+    "INSERT INTO product_events (productid, customerid, eventtype) VALUES ($1, $2, 'cart')",
+    [prod.productid, userId]
+  ).catch(() => {});   // recommendations only; ignore if Phase 2 table is missing
   return { ok: true, product: prod.name, quantityInCart: newQty };
 }
 

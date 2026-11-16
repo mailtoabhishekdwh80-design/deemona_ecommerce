@@ -6,6 +6,7 @@ const router    = require('express').Router();
 const rateLimit = require('express-rate-limit');
 const { authenticate } = require('../middleware');
 const { runChat, aiConfigured } = require('../services/aiAssistant');
+const { takeDailySlot } = require('../services/aiQuota');
 
 // 15 messages per minute per visitor
 const perVisitor = rateLimit({
@@ -19,18 +20,6 @@ const perVisitor = rateLimit({
 // Guests can chat; signed-in customers can also use cart actions.
 const optionalAuth = (req, res, next) =>
   req.headers.authorization ? authenticate(req, res, next) : next();
-
-// Store-wide daily cap to keep AI costs predictable (AI_DAILY_LIMIT, default 500).
-let capDay = '';
-let usedToday = 0;
-const takeDailySlot = () => {
-  const today = new Date().toISOString().slice(0, 10);
-  if (today !== capDay) { capDay = today; usedToday = 0; }
-  const cap = parseInt(process.env.AI_DAILY_LIMIT || '500', 10);
-  if (usedToday >= cap) return false;
-  usedToday += 1;
-  return true;
-};
 
 router.get('/status', (req, res) => {
   res.json({ success: true, data: { enabled: aiConfigured() } });

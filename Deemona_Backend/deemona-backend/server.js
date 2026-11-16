@@ -99,6 +99,8 @@ app.use('/api/payments',  paymentRoutes);
 app.use('/api',           extrasRoutes);
 app.use('/api',           missingRoutes);
 app.use('/api/ai', require('./routes/ai'));
+app.use('/api/reco',    require('./routes/reco'));
+app.use('/api/compare', require('./routes/compare'));
 
 // 404
 app.use('/api/*', (req, res) => {

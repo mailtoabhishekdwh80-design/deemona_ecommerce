@@ -171,6 +171,12 @@ export default function ChatWidget() {
                     {m.products.map(p => <ProductCard key={p.id} p={p} onOpen={() => window.innerWidth <= 480 && setOpen(false)} />)}
                   </div>
                 )}
+                {m.products?.length >= 2 && (
+                  <Link className="dcw-compare" to={`/compare?ids=${m.products.slice(0, 4).map(p => p.id).join(',')}`}
+                    onClick={() => window.innerWidth <= 480 && setOpen(false)}>
+                    Compare side by side →
+                  </Link>
+                )}
               </div>
             ))}
 
@@ -228,6 +234,8 @@ const CSS = `
 .dcw-card-price{font-size:14px;font-weight:700;color:#B12704;margin-top:4px}
 .dcw-card-mrp{font-size:11px;color:#565959;text-decoration:line-through;font-weight:400;margin-left:5px}
 .dcw-card-rating{font-size:11px;color:#c45500;margin-top:2px}
+.dcw-compare{align-self:flex-start;margin-top:4px;font-size:13px;font-weight:600;color:#007185;text-decoration:none}
+.dcw-compare:hover{text-decoration:underline}
 .dcw-suggest{display:flex;flex-wrap:wrap;gap:6px}
 .dcw-suggest button{background:#fff;border:1px solid #d5d9d9;border-radius:16px;padding:6px 11px;font-size:12px;cursor:pointer;color:#0F1111}
 .dcw-suggest button:hover{border-color:#f0c14b;background:#fffbea}

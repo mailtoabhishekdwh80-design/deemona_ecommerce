@@ -2,7 +2,8 @@
 // Category cards load their own products from the API, using real category names.
 import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
-import { Products } from "../api/index.js";
+import api, { Products } from "../api/index.js";
+import { getSid } from "../lib/session.js";
 import { loadCategories } from "../hooks/useCategories.js";
 
 const C = {
@@ -90,6 +91,8 @@ const CARD_PREFIXES = ["", "Best sellers in ", "Deals on ", "Popular in ", "Expl
 const Home = () => {
   const navigate = useNavigate();
   const [products, setProducts] = useState([]);   // general feed for scroll sections
+  const [recent, setRecent] = useState([]);       // this shopper's recently viewed
+  const [forYou, setForYou] = useState([]);       // personalised (falls back to popular)
   const [catCards, setCatCards] = useState([]);   // [{ name, items }] one per category
   const [currentSlide, setCurrentSlide] = useState(0);
   const { width } = useWindowSize();
@@ -105,6 +108,12 @@ const Home = () => {
 
   useEffect(() => {
     let alive = true;
+
+    const sid = getSid();
+    api.get("/reco/recently-viewed", { params: { sid, limit: 12 } })
+      .then(d => { if (alive) setRecent(d?.data?.products || []); }).catch(() => {});
+    api.get("/reco/for-you", { params: { sid, limit: 24 } })
+      .then(d => { if (alive) setForYou(d?.data?.products || []); }).catch(() => {});
 
     Products.list({ limit: 40 })
       .then(d => { if (alive) setProducts(listOf(d)); })
@@ -204,12 +213,12 @@ const Home = () => {
         </Grid>
 
         <ScrollSection title="Today's Deals" products={products.filter(p => mrp(p) > price(p)).slice(0,12)} navigate={navigate} />
-        <ScrollSection title="Keep shopping for" products={products.slice(4,16)} navigate={navigate} />
+        <ScrollSection title={recent.length ? "Keep shopping for" : "Popular right now"} products={recent.length ? recent : products.slice(4,16)} navigate={navigate} />
 
         {/* Grid 2 */}
         <Grid>{catCard(3)}{catCard(4)}{catCard(5)}{catCard(6)}</Grid>
 
-        <ScrollSection title="Inspired by your browsing history" products={products.slice(16,28)} navigate={navigate} />
+        <ScrollSection title={recent.length ? "Inspired by your browsing history" : "Trending on Deemona"} products={forYou.length ? forYou.slice(0,12) : products.slice(16,28)} navigate={navigate} />
         {catCards[0] && <ScrollSection title={`Best sellers in ${catCards[0].name}`} products={products.slice(28,40)} navigate={navigate} />}
 
         {/* Recommended - 2 rows */}
@@ -217,7 +226,7 @@ const Home = () => {
           <div style={{backgroundColor:"#fff",padding:isMobile?12:20,borderRadius:4,marginBottom:20}}>
             <h2 style={{fontSize:isMobile?18:24,fontWeight:"700",marginBottom:20}}>Recommended for you</h2>
             <div style={{display:"grid",gridTemplateColumns:isPhone?"repeat(2, 1fr)":isMobile?"repeat(3, 1fr)":"repeat(6, 1fr)",gap:isMobile?12:16}}>
-              {products.slice(0,12).map(p=>(
+              {(forYou.length >= 24 ? forYou.slice(12,24) : products.slice(0,12)).map(p=>(
                 <div key={pid(p)} onClick={()=>navigate(`/products/${pid(p)}`)} style={{cursor:"pointer",minWidth:0}}>
                   <img src={pimg(p)} alt={pname(p)} loading="lazy" style={{width:"100%",aspectRatio:"1",objectFit:"cover",borderRadius:4,marginBottom:8}}/>
                   <div style={{fontSize:isMobile?12:14,marginBottom:4,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{pname(p)}</div>
