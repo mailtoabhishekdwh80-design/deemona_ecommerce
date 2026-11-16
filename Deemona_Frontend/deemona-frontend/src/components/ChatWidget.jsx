@@ -20,6 +20,11 @@ const WELCOME = {
 
 const inr = n => '₹' + Number(n || 0).toLocaleString('en-IN');
 
+// Shows **bold** as bold text; everything else stays plain (no HTML is injected).
+const renderText = text => String(text || '').split(/(\*\*[^*\n]+\*\*)/g).map((part, i) =>
+  /^\*\*[^*\n]+\*\*$/.test(part) ? <strong key={i}>{part.slice(2, -2)}</strong> : part.replace(/^#{1,6}\s+/gm, '')
+);
+
 const loadSaved = () => {
   try { const s = JSON.parse(sessionStorage.getItem(STORE_KEY) || 'null'); return Array.isArray(s) && s.length ? s : [WELCOME]; }
   catch { return [WELCOME]; }
@@ -160,7 +165,7 @@ export default function ChatWidget() {
           <div className="dcw-body">
             {messages.map((m, i) => (
               <div key={i} className={`dcw-row ${m.role}`}>
-                <div className={`dcw-bubble ${m.role}${m.error ? ' err' : ''}`}>{m.text}</div>
+                <div className={`dcw-bubble ${m.role}${m.error ? ' err' : ''}`}>{m.role === 'assistant' ? renderText(m.text) : m.text}</div>
                 {m.products?.length > 0 && (
                   <div className="dcw-cards">
                     {m.products.map(p => <ProductCard key={p.id} p={p} onOpen={() => window.innerWidth <= 480 && setOpen(false)} />)}
