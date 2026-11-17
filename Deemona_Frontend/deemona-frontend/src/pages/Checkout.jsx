@@ -23,7 +23,7 @@ export default function Checkout() {
   const { items, summary, clearCart } = useCart();
   const total = summary?.total || 0;
   const { user } = useAuth();
-  const { toast } = useToast();
+  const { add: toast } = useToast();
   
   const [addresses, setAddresses] = useState([]);
   const [selAddr, setSelAddr] = useState(null);
