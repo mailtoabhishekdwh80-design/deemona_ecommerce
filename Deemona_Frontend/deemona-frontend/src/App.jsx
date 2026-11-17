@@ -35,6 +35,8 @@ const AdminProducts  = lazy(() => import('./pages/admin/Products.jsx'));
 const AdminOrders    = lazy(() => import('./pages/admin/Orders.jsx'));
 const AdminCustomers = lazy(() => import('./pages/admin/Customers.jsx'));
 const AdminInventory = lazy(() => import('./pages/admin/Inventory.jsx'));
+const AdminSellers   = lazy(() => import('./pages/admin/Sellers.jsx'));
+const SellerPortal   = lazy(() => import('./pages/seller/SellerPortal.jsx'));
 
 function RequireAuth({ children }) {
   const { isAuthed, loading } = useAuth();
@@ -99,6 +101,9 @@ export default function App() {
             <Route path="/wishlist"     element={<RequireAuth><Wishlist /></RequireAuth>} />
             <Route path="/profile"      element={<RequireAuth><Profile /></RequireAuth>} />
 
+            {/* Seller portal (own login; API is feature-flagged server-side) */}
+            <Route path="/seller/*" element={<SellerPortal />} />
+
             {/* Admin */}
             <Route path="/admin" element={<RequireAdmin><AdminLayout /></RequireAdmin>}>
               <Route index         element={<AdminDashboard />} />
@@ -106,6 +111,7 @@ export default function App() {
               <Route path="orders"    element={<AdminOrders />} />
               <Route path="customers" element={<AdminCustomers />} />
               <Route path="inventory" element={<AdminInventory />} />
+              <Route path="sellers"   element={<AdminSellers />} />
             </Route>
 
             <Route path="/legal/terms"   element={<Terms />} />
