@@ -6,6 +6,18 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
 import { Orders, Payments, Addresses } from '../api/index.js';
 
+// Saved addresses can arrive double-wrapped and with lowercase DB column names; normalise to one shape.
+const normAddr = (a) => ({
+  ...a,
+  fullName:     a.fullName     ?? a.fullname     ?? '',
+  phone:        a.phone        ?? a.phonenumber  ?? '',
+  addressLine1: a.addressLine1 ?? a.addressline1 ?? a.line1 ?? '',
+  city:         a.city         ?? '',
+  state:        a.state        ?? '',
+  postalCode:   a.postalCode   ?? a.postalcode   ?? a.pinCode ?? a.pincode ?? '',
+  country:      a.country      ?? 'India',
+});
+
 export default function Checkout() {
   const navigate = useNavigate();
   const { items, summary, clearCart } = useCart();
@@ -25,22 +37,13 @@ export default function Checkout() {
     const fetchAddr = async () => {
       try {
         const res = await Addresses.list();
-        const addrs = res.data?.data || res.data || [];
-        setAddresses(addrs);
-        if (addrs.length > 0) setSelAddr(addrs[0]);
-      } catch (e) { 
+        const raw = res.data?.data || res.data || [];
+        const list = (Array.isArray(raw[0]) ? raw[0] : raw).map(normAddr);
+        setAddresses(list);
+        if (list.length > 0) setSelAddr(list[0]); else setNewAddr(true);
+      } catch (e) {
         console.error('Address loading failed:', e);
-        // Set a default address for testing
-        const defaultAddr = {
-          fullName: user?.name || 'Customer',
-          phone: '1234567890',
-          addressLine1: 'Default Address',
-          city: 'City',
-          state: 'State',
-          postalCode: '110001',
-          country: 'India'
-        };
-        setSelAddr(defaultAddr);
+        setNewAddr(true);
       }
     };
     fetchAddr();
@@ -56,11 +59,13 @@ export default function Checkout() {
   });
 
   const placeOrder = async () => {
-    if (!selAddr && !newAddr) { toast('Select a delivery address', 'error'); return; }
+    if (!selAddr && !(addr.fullName && addr.phone && addr.line1 && addr.city && addr.state && addr.pinCode)) { toast('Please fill in your delivery address', 'error'); return; }
     if (items.length === 0) { toast('Your cart is empty', 'error'); return; }
     setPlacing(true);
     try {
-      const shippingAddress = selAddr || { fullName: addr.fullName, phone: addr.phone, addressLine1: addr.line1, city: addr.city, state: addr.state, postalCode: addr.pinCode, country: addr.country };
+      const shippingAddress = selAddr
+        ? { ...selAddr, pinCode: selAddr.postalCode }
+        : { fullName: addr.fullName, phone: addr.phone, addressLine1: addr.line1, city: addr.city, state: addr.state, postalCode: addr.pinCode, pinCode: addr.pinCode, country: addr.country };
       
       const orderRes = await Orders.place({
         items: items.map(i => ({ productID: i.ProductID, quantity: i.Quantity })),
@@ -171,6 +176,15 @@ export default function Checkout() {
                 {selAddr.addressLine1}, {selAddr.city}, {selAddr.state} {selAddr.postalCode}
               </div>
               <div style={{ fontSize: 13, color: '#565959', marginTop: 4 }}>Phone: {selAddr.phone}</div>
+            </div>
+          )}
+          {!selAddr && newAddr && (
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              {[['fullName','Full name'],['phone','Phone'],['line1','Address line'],['city','City'],['state','State'],['pinCode','PIN code']].map(([k, label]) => (
+                <input key={k} placeholder={label} value={addr[k]}
+                  onChange={e => setAddr({ ...addr, [k]: e.target.value })}
+                  style={{ padding: 10, border: '1px solid #bbb', borderRadius: 4, fontSize: 14, gridColumn: k === 'line1' ? '1 / span 2' : undefined }} />
+              ))}
             </div>
           )}
         </div>

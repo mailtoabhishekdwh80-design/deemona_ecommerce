@@ -289,9 +289,13 @@ router.post('/orders', authenticate,
     const { items, shippingAddress, billingAddress, paymentMethod, couponCode, pointsToRedeem=0, shippingOption='standard' } = req.body;
 
     const conn = await pool.getConnection();
-    await conn.beginTransaction();
+    try { await conn.beginTransaction(); }
+    catch (e) { conn.release(); throw e; }
     
     try {
+      // Fail fast (with a logged error) instead of hanging if a row lock is held by a stuck transaction
+      await conn.execute("SET LOCAL lock_timeout = '8s'");
+      await conn.execute("SET LOCAL statement_timeout = '20s'");
       let subTotal = 0;
       const enriched = [];
       const GST_RATES = { 'Books':0, 'Food & Grocery':0.05 };

@@ -54,7 +54,7 @@ router.post('/register',
     const access   = signAccess(payload);
     const refresh  = generateRefreshToken();
     await saveRefreshToken(customer.customerid || customer.CustomerID, 'customer', refresh, req);
-    EmailService.sendWelcome(customer).catch(console.error);
+    EmailService.sendWelcome({ ...customer, Email: customer.email || customer.Email, FirstName: customer.firstname || customer.FirstName }).catch(console.error);
     ok(res, { accessToken:access, refreshToken:refresh, expiresIn:900, customer }, 201);
   })
 );
