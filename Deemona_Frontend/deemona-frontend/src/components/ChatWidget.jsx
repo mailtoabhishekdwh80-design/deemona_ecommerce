@@ -2,6 +2,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useCart } from '../context/CartContext.jsx';
+import { LANGS, localeFor, getSavedLang, saveLang } from '../lib/languages.js';
 
 const BASE = import.meta.env.VITE_API_URL || '/api';
 const STORE_KEY = 'deemona_chat_v1';
@@ -15,7 +16,7 @@ const SUGGESTIONS = [
 
 const WELCOME = {
   role: 'assistant',
-  text: "Hi! I'm the Deemona Assistant. Tell me what you're looking for — in English, Hindi or your own language — and I'll find, compare and add products to your cart.",
+  text: "Hi! I'm the Deemona Assistant. Tell me what you're looking for — in English, Hindi or your own language, by typing or by tapping the mic — and I'll find, compare and add products to your cart.",
 };
 
 const inr = n => '₹' + Number(n || 0).toLocaleString('en-IN');
@@ -25,10 +26,16 @@ const renderText = text => String(text || '').split(/(\*\*[^*\n]+\*\*)/g).map((p
   /^\*\*[^*\n]+\*\*$/.test(part) ? <strong key={i}>{part.slice(2, -2)}</strong> : part.replace(/^#{1,6}\s+/gm, '')
 );
 
+// Plain text for the speech synthesizer: strip markdown bold/heading marks.
+const speakableText = text => String(text || '').replace(/\*\*([^*\n]+)\*\*/g, '$1').replace(/^#{1,6}\s+/gm, '');
+
 const loadSaved = () => {
   try { const s = JSON.parse(sessionStorage.getItem(STORE_KEY) || 'null'); return Array.isArray(s) && s.length ? s : [WELCOME]; }
   catch { return [WELCOME]; }
 };
+
+const SpeechRecognitionAPI = typeof window !== 'undefined' ? (window.SpeechRecognition || window.webkitSpeechRecognition) : null;
+const speechSynthesisAvailable = typeof window !== 'undefined' && 'speechSynthesis' in window;
 
 // Reads a Server-Sent Events stream from fetch and calls onEvent(name, data).
 async function readSSE(res, onEvent) {
@@ -76,7 +83,11 @@ export default function ChatWidget() {
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
+  const [lang, setLang] = useState(getSavedLang);
+  const [listening, setListening] = useState(false);
+  const [speakingIdx, setSpeakingIdx] = useState(null);
   const endRef = useRef(null);
+  const recogRef = useRef(null);
 
   useEffect(() => {
     fetch(`${BASE}/ai/status`).then(r => r.json())
@@ -88,7 +99,44 @@ export default function ChatWidget() {
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, status, open]);
 
+  // Stop any mic/speech activity if the widget closes or unmounts.
+  useEffect(() => () => { recogRef.current?.stop(); window.speechSynthesis?.cancel(); }, []);
+
   if (!enabled || pathname.startsWith('/admin')) return null;
+
+  const changeLang = name => { setLang(name); saveLang(name); };
+
+  const stopListening = () => { recogRef.current?.stop(); recogRef.current = null; setListening(false); };
+
+  const startListening = () => {
+    if (!SpeechRecognitionAPI || busy) return;
+    window.speechSynthesis?.cancel();
+    const r = new SpeechRecognitionAPI();
+    r.lang = localeFor(lang);
+    r.interimResults = false;
+    r.maxAlternatives = 1;
+    r.onresult = e => {
+      const text = e.results?.[0]?.[0]?.transcript || '';
+      if (text) send(text);
+    };
+    r.onerror = () => setListening(false);
+    r.onend = () => setListening(false);
+    recogRef.current = r;
+    setListening(true);
+    try { r.start(); } catch { setListening(false); }
+  };
+
+  const speak = (text, idx) => {
+    if (!speechSynthesisAvailable) return;
+    window.speechSynthesis.cancel();
+    if (speakingIdx === idx) { setSpeakingIdx(null); return; }      // tap again to stop
+    const u = new SpeechSynthesisUtterance(speakableText(text));
+    u.lang = localeFor(lang);
+    u.onend = () => setSpeakingIdx(null);
+    u.onerror = () => setSpeakingIdx(null);
+    setSpeakingIdx(idx);
+    window.speechSynthesis.speak(u);
+  };
 
   const send = async (textArg) => {
     const text = (textArg ?? input).trim();
@@ -105,7 +153,7 @@ export default function ChatWidget() {
       return fetch(`${BASE}/ai/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...(withAuth && token ? { Authorization: `Bearer ${token}` } : {}) },
-        body: JSON.stringify({ messages: history }),
+        body: JSON.stringify({ messages: history, lang }),
       });
     };
 
@@ -156,7 +204,10 @@ export default function ChatWidget() {
               <div className="dcw-title">Deemona Assistant</div>
               <div className="dcw-sub">Find · Compare · Add to cart</div>
             </div>
-            <div style={{ display: 'flex', gap: 6 }}>
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+              <select className="dcw-lang" value={lang} onChange={e => changeLang(e.target.value)} title="Reply language">
+                {LANGS.map(l => <option key={l.name} value={l.name}>{l.name}</option>)}
+              </select>
               <button className="dcw-icon" onClick={reset} title="New chat">↺</button>
               <button className="dcw-icon" onClick={() => setOpen(false)} title="Close">✕</button>
             </div>
@@ -165,7 +216,20 @@ export default function ChatWidget() {
           <div className="dcw-body">
             {messages.map((m, i) => (
               <div key={i} className={`dcw-row ${m.role}`}>
-                <div className={`dcw-bubble ${m.role}${m.error ? ' err' : ''}`}>{m.role === 'assistant' ? renderText(m.text) : m.text}</div>
+                <div className={`dcw-bubble ${m.role}${m.error ? ' err' : ''}`}>
+                  {m.role === 'assistant' ? renderText(m.text) : m.text}
+                  {m.role === 'assistant' && !m.error && speechSynthesisAvailable && (
+                    <button
+                      type="button"
+                      className={`dcw-speak${speakingIdx === i ? ' on' : ''}`}
+                      onClick={() => speak(m.text, i)}
+                      title={speakingIdx === i ? 'Stop' : 'Listen'}
+                      aria-label={speakingIdx === i ? 'Stop reading reply aloud' : 'Read reply aloud'}
+                    >
+                      {speakingIdx === i ? '■' : '🔊'}
+                    </button>
+                  )}
+                </div>
                 {m.products?.length > 0 && (
                   <div className="dcw-cards">
                     {m.products.map(p => <ProductCard key={p.id} p={p} onOpen={() => window.innerWidth <= 480 && setOpen(false)} />)}
@@ -191,10 +255,22 @@ export default function ChatWidget() {
           </div>
 
           <form className="dcw-input" onSubmit={e => { e.preventDefault(); send(); }}>
+            {SpeechRecognitionAPI && (
+              <button
+                type="button"
+                className={`dcw-mic${listening ? ' on' : ''}`}
+                onClick={listening ? stopListening : startListening}
+                disabled={busy}
+                title={listening ? 'Stop listening' : 'Speak your request'}
+                aria-label={listening ? 'Stop listening' : 'Speak your request'}
+              >
+                {listening ? '●' : '🎤'}
+              </button>
+            )}
             <input
               value={input}
               onChange={e => setInput(e.target.value)}
-              placeholder="Ask for a product, budget or comparison…"
+              placeholder={listening ? 'Listening…' : 'Ask for a product, budget or comparison…'}
               maxLength={1000}
               disabled={busy}
             />
@@ -219,13 +295,20 @@ const CSS = `
 .dcw-title{font-weight:700;font-size:15px}
 .dcw-sub{font-size:11px;color:rgba(255,255,255,.7)}
 .dcw-icon{background:none;border:1px solid rgba(255,255,255,.3);color:#fff;border-radius:6px;width:30px;height:30px;cursor:pointer;font-size:14px}
+.dcw-lang{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.3);color:#fff;border-radius:6px;
+  height:30px;font-size:11px;padding:0 4px;max-width:88px;cursor:pointer}
+.dcw-lang option{color:#111}
 .dcw-body{flex:1;overflow-y:auto;padding:14px;background:#F3F4F6}
 .dcw-row{margin-bottom:12px;display:flex;flex-direction:column}
 .dcw-row.user{align-items:flex-end}
-.dcw-bubble{max-width:85%;padding:9px 12px;border-radius:12px;font-size:14px;line-height:1.45;white-space:pre-wrap;word-break:break-word}
-.dcw-bubble.assistant{background:#fff;color:#0F1111;border:1px solid #e3e6e6;border-top-left-radius:4px}
+.dcw-bubble{max-width:85%;padding:9px 12px;border-radius:12px;font-size:14px;line-height:1.45;white-space:pre-wrap;word-break:break-word;position:relative}
+.dcw-bubble.assistant{background:#fff;color:#0F1111;border:1px solid #e3e6e6;border-top-left-radius:4px;padding-right:30px}
 .dcw-bubble.user{background:#232F3E;color:#fff;border-top-right-radius:4px}
 .dcw-bubble.err{background:#fff4f4;border-color:#f5c2c2;color:#b12704}
+.dcw-speak{position:absolute;right:6px;bottom:6px;width:20px;height:20px;line-height:20px;text-align:center;
+  padding:0;border:none;background:none;cursor:pointer;font-size:12px;color:#565959;border-radius:50%}
+.dcw-speak:hover{background:#f0f0f0}
+.dcw-speak.on{color:#B12704}
 .dcw-cards{display:flex;gap:8px;overflow-x:auto;padding:8px 0 4px;max-width:100%}
 .dcw-card{flex:0 0 132px;background:#fff;border:1px solid #e3e6e6;border-radius:8px;padding:8px;text-decoration:none;color:#0F1111}
 .dcw-card:hover{border-color:#f0c14b}
@@ -248,10 +331,14 @@ const CSS = `
 .dcw-input button{padding:0 16px;border:1px solid #a88734;border-radius:8px;cursor:pointer;font-weight:700;
   background:linear-gradient(to bottom,#f7dfa5,#f0c14b);color:#111}
 .dcw-input button:disabled{opacity:.5;cursor:default}
+.dcw-mic{padding:0 12px;border:1px solid #888c8c;border-radius:8px;cursor:pointer;font-size:15px;background:#fff}
+.dcw-mic.on{background:#fff0f0;border-color:#e02424;color:#e02424;animation:dcwPulse 1s infinite}
+.dcw-mic:disabled{opacity:.5;cursor:default}
 @media (max-width:480px){
   .dcw-panel{right:0;bottom:0;width:100vw;height:100dvh;border-radius:0}
   .dcw-launcher{right:12px;bottom:12px;padding:12px 14px}
   .dcw-launcher-text{display:none}
   .dcw-input input{font-size:16px}
+  .dcw-lang{max-width:68px}
 }
 `;

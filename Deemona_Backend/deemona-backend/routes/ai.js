@@ -49,6 +49,7 @@ router.post('/chat', perVisitor, optionalAuth, async (req, res) => {
       const reply = await runChat({
         history: req.body?.messages,
         userId: req.user?.id || null,
+        lang: req.body?.lang,
         emit: send,
       });
       send('reply', reply);
