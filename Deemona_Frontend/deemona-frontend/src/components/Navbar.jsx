@@ -4,20 +4,16 @@ import { useAuth } from "../context/AuthContext.jsx";
 import { useCart } from "../context/CartContext.jsx";
 import { Search } from "../api/index.js";
 import useCategories from "../hooks/useCategories.js";
+import { LANGS, saveLang } from "../lib/languages.js";
+import { useLang, useT } from "../lib/useT.js";
 
 // Category names now come from the database (see hooks/useCategories.js),
 // so every menu link matches a real category.
-
-const LANGUAGES = [
-  { code: "EN", label: "English - EN" },
-  { code: "HI", label: "हिन्दी - HI" },
-  { code: "TA", label: "தமிழ் - TA" },
-  { code: "TE", label: "తెలుగు - TE" },
-  { code: "KN", label: "ಕನ್ನಡ - KN" },
-  { code: "ML", label: "മലയാളം - ML" },
-  { code: "BN", label: "বাংলা - BN" },
-  { code: "MR", label: "मराठी - MR" },
-];
+//
+// The language list and the "current language" come from lib/languages.js /
+// lib/useT.js — the same source the AI chat widget and the compare page use,
+// so picking a language here, in the chat, or on the compare page all stay
+// in sync everywhere, instantly, with no page reload.
 
 const COUNTRIES = [
   { code: "in", label: "India" },
@@ -33,6 +29,7 @@ const COUNTRIES = [
 const flagUrl = (code) => `https://flagcdn.com/w40/${code}.png`;
 
 function AddressSelector() {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const [addresses, setAddresses] = useState([]);
   const [selectedAddress, setSelectedAddress] = useState(null);
@@ -59,14 +56,14 @@ function AddressSelector() {
       // });
       // const data = await response.json();
       // setAddresses(data.addresses || []);
-      
+
       // Mock data for now
       setAddresses([
         { id: 1, name: "Abhishek", street: "Flat No. 102, Block B1A, Samridhi Apartment", area: "Sector 18 B, Dwarka", city: "NEW DELHI", state: "DELHI", pincode: "110075", isDefault: true },
         { id: 2, name: "Abhishek", street: "flat no. 303, block A1 Samridhi Apartment", area: "Sector 18 B, Dwarka", city: "NEW DELHI", state: "DELHI", pincode: "110075", isDefault: false },
         { id: 3, name: "Abhishek", street: "flat no. 701, C1C block, Samridhi Apartment", area: "sector 18b, Dwarka", city: "NEW DELHI", state: "DELHI", pincode: "110075", isDefault: false },
       ]);
-      
+
       const defaultAddr = addresses.find(a => a.isDefault) || addresses[0];
       setSelectedAddress(defaultAddr);
     } catch (error) {
@@ -82,20 +79,20 @@ function AddressSelector() {
     setOpen(false);
   };
 
-  const displayLocation = selectedAddress 
-    ? `${selectedAddress.city}, ${selectedAddress.pincode}` 
+  const displayLocation = selectedAddress
+    ? `${selectedAddress.city}, ${selectedAddress.pincode}`
     : "India";
 
   return (
     <div ref={ref} style={{ position: "relative" }}>
-      <div 
+      <div
         onClick={() => setOpen(true)}
-        style={{ 
-          display: "flex", 
-          flexDirection: "column", 
-          color: "#fff", 
-          fontSize: 14, 
-          flexShrink: 0, 
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          color: "#fff",
+          fontSize: 14,
+          flexShrink: 0,
           cursor: "pointer",
           padding: "4px 8px",
           border: "1px solid transparent",
@@ -104,7 +101,7 @@ function AddressSelector() {
         onMouseEnter={e => e.currentTarget.style.borderColor = "#fff"}
         onMouseLeave={e => e.currentTarget.style.borderColor = "transparent"}
       >
-        <span style={{ color: "rgba(255,255,255,.7)", fontSize: 11 }}>Deliver to</span>
+        <span style={{ color: "rgba(255,255,255,.7)", fontSize: 11 }}>{t('deliver_to')}</span>
         <span style={{ fontWeight: 700, fontSize: 14, display: "flex", alignItems: "center", gap: 4 }}>
           📍 {displayLocation}
         </span>
@@ -129,7 +126,7 @@ function AddressSelector() {
             overflow: "auto",
             boxShadow: "0 4px 24px rgba(0,0,0,.3)"
           }} onClick={e => e.stopPropagation()}>
-            
+
             {/* Header */}
             <div style={{
               display: "flex",
@@ -190,10 +187,10 @@ function AddressSelector() {
                         }
                       }}
                     >
-                      <div style={{ 
-                        fontSize: 15, 
-                        fontWeight: 700, 
-                        color: "#0F1111", 
+                      <div style={{
+                        fontSize: 15,
+                        fontWeight: 700,
+                        color: "#0F1111",
                         marginBottom: 8,
                         display: "flex",
                         alignItems: "center",
@@ -261,8 +258,9 @@ function AddressSelector() {
 }
 
 function LangCountrySelector() {
+  const t = useT();
+  const lang = useLang();                       // shared across chat widget, compare page and here
   const [open, setOpen] = useState(false);
-  const [lang, setLang] = useState("EN");
   const [country, setCountry] = useState({ code: "in", label: "India" });
   const ref = useRef();
 
@@ -271,6 +269,9 @@ function LangCountrySelector() {
     document.addEventListener("mousedown", handler);
     return () => document.removeEventListener("mousedown", handler);
   }, []);
+
+  const current = LANGS.find(l => l.name === lang) || LANGS[0];
+  const shortCode = current.locale.slice(0, 2).toUpperCase();
 
   return (
     <div ref={ref} style={{ position: "relative" }}>
@@ -285,7 +286,7 @@ function LangCountrySelector() {
         <img src={flagUrl(country.code)} alt={country.label} style={{ width: 32, height: 22, objectFit: "cover", borderRadius: 3, border: "1px solid rgba(255,255,255,.4)", display: "block" }} />
         <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", lineHeight: 1.2 }}>
           <span style={{ fontSize: 10, color: "rgba(255,255,255,.7)" }}>{country.label}</span>
-          <span style={{ fontSize: 13, fontWeight: 700, color: "#fff" }}>{lang} ▾</span>
+          <span style={{ fontSize: 13, fontWeight: 700, color: "#fff" }}>{shortCode} ▾</span>
         </div>
       </button>
 
@@ -296,18 +297,18 @@ function LangCountrySelector() {
           boxShadow: "0 4px 24px rgba(0,0,0,.2)", zIndex: 9999,
           width: 280, padding: 16,
         }}>
-          <div style={{ fontSize: 14, fontWeight: 700, color: "#0F1111", marginBottom: 12 }}>Change Language</div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 16 }}>
-            {LANGUAGES.map(l => (
-              <label key={l.code} style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", fontSize: 13, color: "#0F1111" }}>
-                <input type="radio" name="lang" checked={lang === l.code} onChange={() => setLang(l.code)} style={{ accentColor: "#FF9900", width: 14, height: 14 }} />
-                {l.label}
+          <div style={{ fontSize: 14, fontWeight: 700, color: "#0F1111", marginBottom: 12 }}>{t('change_language')}</div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 16, maxHeight: 220, overflowY: "auto" }}>
+            {LANGS.map(l => (
+              <label key={l.name} style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", fontSize: 13, color: "#0F1111" }}>
+                <input type="radio" name="lang" checked={lang === l.name} onChange={() => saveLang(l.name)} style={{ accentColor: "#FF9900", width: 14, height: 14 }} />
+                {l.name}
               </label>
             ))}
           </div>
 
           <div style={{ borderTop: "1px solid #eee", paddingTop: 12, marginBottom: 12 }}>
-            <div style={{ fontSize: 14, fontWeight: 700, color: "#0F1111", marginBottom: 10 }}>Country/Region</div>
+            <div style={{ fontSize: 14, fontWeight: 700, color: "#0F1111", marginBottom: 10 }}>{t('country_region')}</div>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
               {COUNTRIES.map(c => (
                 <button key={c.code} onClick={() => setCountry(c)} style={{
@@ -327,7 +328,7 @@ function LangCountrySelector() {
 
           <div style={{ borderTop: "1px solid #eee", paddingTop: 10, display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "#565959" }}>
             <img src={flagUrl(country.code)} alt={country.label} style={{ width: 24, height: 16, objectFit: "cover", borderRadius: 2 }} />
-            <span>You are shopping from <strong style={{ color: "#0F1111" }}>{country.label}</strong></span>
+            <span>{t('shopping_from')} <strong style={{ color: "#0F1111" }}>{country.label}</strong></span>
           </div>
 
           <button onClick={() => setOpen(false)} style={{
@@ -335,7 +336,7 @@ function LangCountrySelector() {
             background: "linear-gradient(to bottom,#f7dfa5,#f0c14b)",
             border: "1px solid #a88734", borderRadius: 4, cursor: "pointer",
             fontSize: 13, fontWeight: 600, color: "#111"
-          }}>Save Changes</button>
+          }}>{t('save_changes')}</button>
         </div>
       )}
     </div>
@@ -343,6 +344,7 @@ function LangCountrySelector() {
 }
 
 function AccountDropdown({ isAuthed, user, isAdmin, onLogout }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const ref = useRef();
 
@@ -352,7 +354,7 @@ function AccountDropdown({ isAuthed, user, isAdmin, onLogout }) {
     return () => document.removeEventListener("mousedown", handler);
   }, []);
 
-  const name = user?.FirstName || user?.email?.split("@")[0] || "sign in";
+  const name = user?.FirstName || user?.email?.split("@")[0] || t('sign_in');
 
   return (
     <div ref={ref} style={{ position: "relative" }}
@@ -363,8 +365,8 @@ function AccountDropdown({ isAuthed, user, isAdmin, onLogout }) {
         padding: "4px 10px", border: `1px solid ${open ? "#fff" : "transparent"}`,
         borderRadius: 4, color: "#fff", cursor: "pointer", whiteSpace: "nowrap"
       }}>
-        <div style={{ fontSize: 11, color: "rgba(255,255,255,.8)" }}>Hello, {isAuthed ? name : "sign in"}</div>
-        <div style={{ fontSize: 13, fontWeight: 700 }}>Account & Lists ▾</div>
+        <div style={{ fontSize: 11, color: "rgba(255,255,255,.8)" }}>{t('hello')}, {isAuthed ? name : t('sign_in')}</div>
+        <div style={{ fontSize: 13, fontWeight: 700 }}>{t('account_lists')} ▾</div>
       </div>
 
       {open && (
@@ -375,7 +377,7 @@ function AccountDropdown({ isAuthed, user, isAdmin, onLogout }) {
         }}>
           {!isAuthed && (
             <div style={{ textAlign: "center", marginBottom: 14, paddingBottom: 14, borderBottom: "1px solid #eee" }}>
-              <a href="/auth" style={{ display: "block", width: "100%", padding: "10px", background: "linear-gradient(to bottom,#f7dfa5,#f0c14b)", border: "1px solid #a88734", borderRadius: 20, textDecoration: "none", fontSize: 14, fontWeight: 700, color: "#111", marginBottom: 8 }}>Sign in</a>
+              <a href="/auth" style={{ display: "block", width: "100%", padding: "10px", background: "linear-gradient(to bottom,#f7dfa5,#f0c14b)", border: "1px solid #a88734", borderRadius: 20, textDecoration: "none", fontSize: 14, fontWeight: 700, color: "#111", marginBottom: 8 }}>{t('sign_in')}</a>
               <div style={{ fontSize: 13, color: "#0F1111" }}>New customer? <a href="/auth?mode=register" style={{ color: "#007185" }}>Start here</a></div>
             </div>
           )}
@@ -437,6 +439,7 @@ const navLink = {
 };
 
 export default function Navbar() {
+  const t = useT();
   const { isAuthed, isAdmin, user, logout } = useAuth();
   const { count } = useCart();
   const navigate = useNavigate();
@@ -496,13 +499,13 @@ export default function Navbar() {
         <form onSubmit={handleSearch} style={{ flex: 1, maxWidth: 650, display: "flex", position: "relative", minWidth: 0 }}>
           <select value={catFilter} onChange={e => { const v = e.target.value; setCatFilter(v); const q = search.trim() ? `?q=${encodeURIComponent(search.trim())}` : ""; navigate(v !== "All" ? `/shop/${encodeURIComponent(v)}${q}` : `/shop${q}`); }}
             style={{ padding: "0 6px", background: "#f3f3f3", border: "none", borderRadius: "4px 0 0 4px", fontSize: 11, cursor: "pointer", flexShrink: 0, width: 45 }}>
-            <option value="All">All</option>
+            <option value="All">{t('all')}</option>
             {catNames.map(c => <option key={c} value={c}>{c}</option>)}
           </select>
           <div style={{ flex: 1, position: "relative" }}>
             <input value={search} onChange={e => onSearchChange(e.target.value)}
               onBlur={() => setTimeout(() => setShowSugg(false), 200)}
-              placeholder="Search Deemona.com"
+              placeholder={t('search_placeholder')}
               style={{ width: "100%", padding: "10px 14px", border: "none", fontSize: 15, outline: "none", boxSizing: "border-box" }}
             />
             {showSugg && suggestions.length > 0 && (
@@ -528,8 +531,8 @@ export default function Navbar() {
             onMouseEnter={e => e.currentTarget.style.borderColor = "#fff"}
             onMouseLeave={e => e.currentTarget.style.borderColor = "transparent"}
           >
-            <span style={{ fontSize: 11, color: "rgba(255,255,255,.8)" }}>Returns</span>
-            <span style={{ fontSize: 13, fontWeight: 700 }}>& Orders</span>
+            <span style={{ fontSize: 11, color: "rgba(255,255,255,.8)" }}>{t('returns')}</span>
+            <span style={{ fontSize: 13, fontWeight: 700 }}>{t('and_orders')}</span>
           </Link>
           <Link to="/cart" style={{ ...navLink, display: "flex", alignItems: "center", gap: 6, position: "relative" }}
             onMouseEnter={e => e.currentTarget.style.borderColor = "#fff"}
@@ -541,7 +544,7 @@ export default function Navbar() {
                 <span style={{ position: "absolute", top: -4, right: -4, background: "#FF9900", color: "#111", borderRadius: "50%", width: 18, height: 18, fontSize: 11, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center" }}>{count}</span>
               )}
             </div>
-            <span style={{ fontSize: 13, fontWeight: 700 }}>Cart</span>
+            <span style={{ fontSize: 13, fontWeight: 700 }}>{t('cart')}</span>
           </Link>
         </div>
       </div>
@@ -553,7 +556,7 @@ export default function Navbar() {
         <div style={{ display: "flex", gap: 0, padding: "0 8px", width: "max-content" }}>
           <button onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
             style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 12px", color: "#fff", background: "none", border: "none", cursor: "pointer", fontWeight: 700, fontSize: 13, whiteSpace: "nowrap", flexShrink: 0 }}>
-            ☰ All
+            ☰ {t('all')}
           </button>
           {catNames.map(cat => (
             <Link key={cat} to={`/shop/${encodeURIComponent(cat)}`}
