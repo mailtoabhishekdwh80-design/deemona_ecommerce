@@ -1,124 +1,163 @@
-// services/jobs.js  — Scheduled Cron Jobs (MySQL)
+// services/jobs.js — Scheduled Cron Jobs (PostgreSQL)
+//
+// This file was originally written for MySQL and never fully ported when the
+// database moved to PostgreSQL — it used `?` placeholders, MySQL-only date
+// functions (DATE_SUB/MONTH/DAY/YEAR/CURDATE/DATEDIFF/IFNULL) and a MySQL-style
+// multi-table UPDATE...JOIN, none of which Postgres understands. Job 1 (every
+// 5 minutes) was the one visibly failing in the logs; jobs 2-7 run only once a
+// day so the same class of bug likely went unnoticed there too. Every query
+// below has been rewritten to valid PostgreSQL syntax.
+//
+// Table/column names are kept as the original lowercase-folded identifiers
+// (e.g. OrderID → orderid) since Postgres folds unquoted identifiers to
+// lowercase automatically, matching the rest of the schema. If a job below
+// logs a "relation ... does not exist" or "column ... does not exist" error
+// after this fix, that means the table/column itself hasn't been created yet
+// in this database (a schema gap, not a syntax bug) — note which job and
+// bring that back for a follow-up fix.
 'use strict';
-const cron  = require('node-cron');
-const pool  = require('../config/db');
+const cron = require('node-cron');
+const { query, isTrue } = require('./sql');
 const email = require('./email');
 
-// ── 1. Auto-cancel unpaid orders after 30 min ─────────────
+// ── 1. Auto-cancel unpaid orders after 30 min ───────────────────
 cron.schedule('*/5 * * * *', async () => {
   try {
-    const [rows] = await pool.execute(
-      `SELECT o.OrderID,o.CustomerID,o.TotalAmount,c.Email,c.FirstName
-       FROM Orders o INNER JOIN Customers c ON c.CustomerID=o.CustomerID
-       INNER JOIN Payments p ON p.OrderID=o.OrderID
-       WHERE o.Status='pending' AND p.PaymentMethod!='cod'
-         AND p.PaymentStatus='pending' AND o.OrderDate < DATE_SUB(NOW(),INTERVAL 30 MINUTE)`
+    const rows = await query(
+      `SELECT o.orderid, o.customerid, o.totalamount, c.email, c.firstname
+       FROM orders o
+       INNER JOIN customers c ON c.customerid = o.customerid
+       INNER JOIN payments p ON p.orderid = o.orderid
+       WHERE o.status = 'pending' AND p.paymentmethod != 'cod'
+         AND p.paymentstatus = 'pending' AND o.orderdate < NOW() - INTERVAL '30 minutes'`
     );
     for (const order of rows) {
-      await pool.execute("UPDATE Orders SET Status='cancelled',UpdatedAt=NOW() WHERE OrderID=?", [order.OrderID]);
-      await pool.execute("INSERT INTO OrderStatusHistory(OrderID,FromStatus,ToStatus,ChangedBy,Note,ChangedAt) VALUES(?,'pending','cancelled','system','Auto-cancelled: payment timeout',NOW())", [order.OrderID]);
+      await query("UPDATE orders SET status='cancelled', updatedat=NOW() WHERE orderid=$1", [order.orderid]);
+      await query(
+        `INSERT INTO orderstatushistory (orderid, fromstatus, tostatus, changedby, note, changedat)
+         VALUES ($1,'pending','cancelled','system','Auto-cancelled: payment timeout',NOW())`,
+        [order.orderid]
+      );
       // Restore stock
-      const [items] = await pool.execute('SELECT ProductID,Quantity FROM OrderItems WHERE OrderID=?', [order.OrderID]);
-      for (const item of items)
-        await pool.execute('UPDATE Products SET StockQuantity=StockQuantity+? WHERE ProductID=?', [item.Quantity, item.ProductID]);
-      email.sendOrderCancelled({ OrderID:order.OrderID, TotalAmount:order.TotalAmount }, { Email:order.Email, FirstName:order.FirstName }, 'Payment timeout').catch(()=>{});
+      const items = await query('SELECT productid, quantity FROM orderitems WHERE orderid=$1', [order.orderid]);
+      for (const item of items) {
+        await query('UPDATE products SET stockquantity = stockquantity + $1 WHERE productid=$2', [item.quantity, item.productid]);
+      }
+      email.sendOrderCancelled(
+        { OrderID: order.orderid, TotalAmount: order.totalamount },
+        { Email: order.email, FirstName: order.firstname },
+        'Payment timeout'
+      ).catch(() => {});
     }
     if (rows.length > 0) console.log(`[CRON] Auto-cancelled ${rows.length} unpaid orders`);
-  } catch(e) { console.error('[CRON] auto-cancel error:', e.message); }
+  } catch (e) { console.error('[CRON] auto-cancel error:', e.message); }
 });
 
-// ── 2. Abandoned cart emails (6h) ─────────────────────────
+// ── 2. Abandoned cart emails (6h) ────────────────────────────────
 cron.schedule('0 */6 * * *', async () => {
   try {
-    const [rows] = await pool.execute(
-      `SELECT c.CartID,c.CustomerID,cu.Email,cu.FirstName,COUNT(ci.CartItemID) AS ItemCount
-       FROM Carts c INNER JOIN Customers cu ON cu.CustomerID=c.CustomerID
-       INNER JOIN CartItems ci ON ci.CartID=c.CartID
-       WHERE c.UpdatedAt < DATE_SUB(NOW(),INTERVAL 6 HOUR) AND c.AbandonedEmailSent IS NULL
-       GROUP BY c.CartID HAVING ItemCount>0`
+    const rows = await query(
+      `SELECT c.cartid, c.customerid, cu.email, cu.firstname, COUNT(ci.cartitemid) AS itemcount
+       FROM carts c
+       INNER JOIN customers cu ON cu.customerid = c.customerid
+       INNER JOIN cartitems ci ON ci.cartid = c.cartid
+       WHERE c.updatedat < NOW() - INTERVAL '6 hours' AND c.abandonedemailsent IS NULL
+       GROUP BY c.cartid, c.customerid, cu.email, cu.firstname
+       HAVING COUNT(ci.cartitemid) > 0`
     );
     for (const cart of rows) {
-      await email.sendAbandonedCart({ Email:cart.Email, FirstName:cart.FirstName }, []).catch(()=>{});
-      await pool.execute('UPDATE Carts SET AbandonedEmailSent=NOW() WHERE CartID=?', [cart.CartID]);
+      await email.sendAbandonedCart({ Email: cart.email, FirstName: cart.firstname }, []).catch(() => {});
+      await query('UPDATE carts SET abandonedemailsent = NOW() WHERE cartid = $1', [cart.cartid]);
     }
     if (rows.length > 0) console.log(`[CRON] Sent ${rows.length} abandoned cart emails`);
-  } catch(e) { console.error('[CRON] abandoned cart error:', e.message); }
+  } catch (e) { console.error('[CRON] abandoned cart error:', e.message); }
 });
 
-// ── 3. Low stock alerts (8AM daily) ───────────────────────
+// ── 3. Low stock alerts (8AM daily) ──────────────────────────────
 cron.schedule('0 8 * * *', async () => {
   try {
-    const [rows] = await pool.execute(
-      `SELECT p.ProductID,p.Name,p.SKU,p.StockQuantity,p.ReorderLevel,c.CategoryName
-       FROM Products p LEFT JOIN Categories c ON c.CategoryID=p.CategoryID
-       WHERE p.IsActive=1 AND p.StockQuantity<=p.ReorderLevel ORDER BY p.StockQuantity ASC`
+    const rows = await query(
+      `SELECT p.productid, p.name, p.sku, p.stockquantity, p.reorderlevel, c.categoryname
+       FROM products p LEFT JOIN categories c ON c.categoryid = p.categoryid
+       WHERE ${isTrue('p.isactive')} AND p.stockquantity <= p.reorderlevel
+       ORDER BY p.stockquantity ASC`
     );
     if (rows.length > 0) {
-      await email.sendLowStockAlert(rows).catch(()=>{});
+      await email.sendLowStockAlert(rows).catch(() => {});
       console.log(`[CRON] Low stock alert: ${rows.length} products`);
     }
-  } catch(e) { console.error('[CRON] low stock error:', e.message); }
+  } catch (e) { console.error('[CRON] low stock error:', e.message); }
 });
 
-// ── 4. Birthday loyalty points (9AM daily) ────────────────
+// ── 4. Birthday loyalty points (9AM daily) ───────────────────────
 cron.schedule('0 9 * * *', async () => {
   try {
-    const today = new Date(); const m=today.getMonth()+1; const d=today.getDate();
-    const [rows] = await pool.execute(
-      `SELECT CustomerID,FirstName,Email FROM Customers
-       WHERE AccountStatus='active' AND DateOfBirth IS NOT NULL
-         AND MONTH(DateOfBirth)=? AND DAY(DateOfBirth)=?
-         AND (BirthdayPointsLastGiven IS NULL OR YEAR(BirthdayPointsLastGiven)<YEAR(NOW()))`,
+    const today = new Date();
+    const m = today.getMonth() + 1;
+    const d = today.getDate();
+    const rows = await query(
+      `SELECT customerid, firstname, email FROM customers
+       WHERE accountstatus = 'active' AND dateofbirth IS NOT NULL
+         AND EXTRACT(MONTH FROM dateofbirth) = $1 AND EXTRACT(DAY FROM dateofbirth) = $2
+         AND (birthdaypointslastgiven IS NULL OR EXTRACT(YEAR FROM birthdaypointslastgiven) < EXTRACT(YEAR FROM NOW()))`,
       [m, d]
     );
     for (const c of rows) {
-      await pool.execute('UPDATE Customers SET LoyaltyPoints=LoyaltyPoints+250,BirthdayPointsLastGiven=CURDATE() WHERE CustomerID=?', [c.CustomerID]);
+      await query(
+        'UPDATE customers SET loyaltypoints = loyaltypoints + 250, birthdaypointslastgiven = CURRENT_DATE WHERE customerid = $1',
+        [c.customerid]
+      );
     }
     if (rows.length > 0) console.log(`[CRON] Birthday points awarded to ${rows.length} customers`);
-  } catch(e) { console.error('[CRON] birthday error:', e.message); }
+  } catch (e) { console.error('[CRON] birthday error:', e.message); }
 });
 
-// ── 5. Loyalty tier sync (2AM daily) ──────────────────────
+// ── 5. Loyalty tier sync (2AM daily) ─────────────────────────────
 cron.schedule('0 2 * * *', async () => {
   try {
-    await pool.execute(`
-      UPDATE Customers c
-      LEFT JOIN (
-        SELECT CustomerID,SUM(TotalAmount) AS Total
-        FROM Orders WHERE Status NOT IN ('cancelled','refunded')
-        GROUP BY CustomerID
-      ) s ON s.CustomerID=c.CustomerID
-      SET c.LoyaltyTier=CASE
-        WHEN IFNULL(s.Total,0)>=100000 THEN 'Platinum'
-        WHEN IFNULL(s.Total,0)>=50000  THEN 'Gold'
-        WHEN IFNULL(s.Total,0)>=10000  THEN 'Silver'
-        ELSE 'Bronze'
-      END
-      WHERE c.AccountStatus='active'
+    const rows = await query(`
+      UPDATE customers c SET loyaltytier = CASE
+          WHEN s.total >= 100000 THEN 'Platinum'
+          WHEN s.total >= 50000  THEN 'Gold'
+          WHEN s.total >= 10000  THEN 'Silver'
+          ELSE 'Bronze'
+        END
+      FROM (
+        SELECT cu.customerid, COALESCE(SUM(o.totalamount), 0) AS total
+        FROM customers cu
+        LEFT JOIN orders o ON o.customerid = cu.customerid AND o.status NOT IN ('cancelled','refunded')
+        GROUP BY cu.customerid
+      ) s
+      WHERE s.customerid = c.customerid AND c.accountstatus = 'active'
+      RETURNING c.customerid
     `);
-    console.log('[CRON] Loyalty tiers synced');
-  } catch(e) { console.error('[CRON] tier sync error:', e.message); }
+    console.log(`[CRON] Loyalty tiers synced (${rows.length} customers)`);
+  } catch (e) { console.error('[CRON] tier sync error:', e.message); }
 });
 
-// ── 6. Token denylist cleanup (3AM daily) ─────────────────
+// ── 6. Token denylist cleanup (3AM daily) ────────────────────────
 cron.schedule('0 3 * * *', async () => {
   try {
-    const [r1] = await pool.execute('DELETE FROM TokenDenylist WHERE ExpiresAt < NOW()');
-    const [r2] = await pool.execute('DELETE FROM RefreshTokens WHERE ExpiresAt < NOW() OR IsRevoked=1');
-    console.log(`[CRON] Cleaned ${r1.affectedRows} denied tokens, ${r2.affectedRows} refresh tokens`);
-  } catch(e) { console.error('[CRON] token cleanup error:', e.message); }
+    const r1 = await query('DELETE FROM tokendenylist WHERE expiresat < NOW() RETURNING 1');
+    const r2 = await query("DELETE FROM refreshtokens WHERE expiresat < NOW() OR isrevoked = true RETURNING 1");
+    console.log(`[CRON] Cleaned ${r1.length} denied tokens, ${r2.length} refresh tokens`);
+  } catch (e) { console.error('[CRON] token cleanup error:', e.message); }
 });
 
-// ── 7. SLA breach check (10AM daily) ──────────────────────
+// ── 7. SLA breach check (10AM daily) ─────────────────────────────
 cron.schedule('0 10 * * *', async () => {
   try {
-    const [rows] = await pool.execute(
-      `SELECT s.ShippingID,o.OrderID,o.TotalAmount,CONCAT(c.FirstName,' ',c.LastName) AS CustomerName,DATEDIFF(NOW(),s.EstimatedDeliveryDate) AS DaysOverdue
-       FROM Shipping s INNER JOIN Orders o ON o.OrderID=s.OrderID INNER JOIN Customers c ON c.CustomerID=o.CustomerID
-       WHERE s.ShippingStatus NOT IN ('delivered','returned') AND s.EstimatedDeliveryDate < NOW()`
+    const rows = await query(
+      `SELECT s.shippingid, o.orderid, o.totalamount,
+              CONCAT(c.firstname,' ',c.lastname) AS customername,
+              (CURRENT_DATE - s.estimateddeliverydate::date) AS daysoverdue
+       FROM shipping s
+       INNER JOIN orders o ON o.orderid = s.orderid
+       INNER JOIN customers c ON c.customerid = o.customerid
+       WHERE s.shippingstatus NOT IN ('delivered','returned') AND s.estimateddeliverydate < NOW()`
     );
     if (rows.length > 0) console.log(`[CRON] SLA breaches: ${rows.length} orders overdue`);
-  } catch(e) { console.error('[CRON] SLA check error:', e.message); }
+  } catch (e) { console.error('[CRON] SLA check error:', e.message); }
 });
 
 const start = () => console.log('✅  Cron jobs started (7 schedules active)');
