@@ -122,7 +122,7 @@ router.post('/login',
 router.post('/token/refresh', wrap(async (req,res) => {
   const { refreshToken } = req.body;
   if (!refreshToken) return fail(res, 'Refresh token required', 400);
-  const [rows] = await pool.execute(
+  const rows = rowsOf(await pool.execute(
     `SELECT rt.*, c.CustomerID,c.Email,c.accountstatus,c.LoyaltyTier,c.LoyaltyPoints,
             a.AdminID,a.Email AS AdminEmail,a.Role
      FROM RefreshTokens rt
@@ -130,21 +130,22 @@ router.post('/token/refresh', wrap(async (req,res) => {
      LEFT JOIN AdminUsers a ON rt.UserType='admin'   AND a.AdminID=rt.UserID
      WHERE rt.TokenHash=? AND rt.IsRevoked=false AND rt.ExpiresAt > NOW()`,
     [hashToken(refreshToken)]
-  );
+  ));
   if (!rows.length) return fail(res, 'Invalid or expired refresh token', 401);
   const row = rows[0];
-  if (row.UserType==='customer' && row.accountstatus!=='active')
+  const utype = row.usertype || row.UserType;
+  if (utype==='customer' && row.accountstatus!=='active')
     return fail(res, 'Account not active', 403);
 
   await pool.execute('UPDATE RefreshTokens SET IsRevoked=true,RevokedAt=NOW() WHERE TokenHash=?', [hashToken(refreshToken)]);
 
   let payload;
-  if (row.UserType==='customer') payload = { id:row.customerid || row.CustomerID, email:row.email || row.Email, role:'customer', jti:crypto.randomUUID() };
+  if (utype==='customer') payload = { id:row.customerid || row.CustomerID, email:row.email || row.Email, role:'customer', jti:crypto.randomUUID() };
   else                           payload = { id:row.adminid || row.AdminID, email:row.adminemail || row.AdminEmail, role:row.role || row.Role, jti:crypto.randomUUID() };
 
   const newAccess  = signAccess(payload);
   const newRefresh = generateRefreshToken();
-  await saveRefreshToken(row.userid || row.UserID, row.usertype || row.UserType, newRefresh, req);
+  await saveRefreshToken(row.userid || row.UserID, utype, newRefresh, req);
   ok(res, { accessToken:newAccess, refreshToken:newRefresh, expiresIn:900 });
 }));
 
