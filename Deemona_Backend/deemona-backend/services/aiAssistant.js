@@ -149,9 +149,10 @@ async function oneShot({ system, user, maxTokens = 700 }) {
       { model: model(), max_tokens: maxTokens, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }
     );
     const text = (res.choices?.[0]?.message?.content || '').trim();
-    if (!text) {
-      console.error('[oneShot:openai] empty text. finish_reason=%s raw=%j',
-        res.choices?.[0]?.finish_reason, res.choices?.[0]?.message);
+    const finish = res.choices?.[0]?.finish_reason;
+    if (!text || finish === 'length') {
+      console.error('[oneShot:openai] text=%d chars finish_reason=%s raw=%j',
+        text.length, finish, res.choices?.[0]?.message);
     }
     return text;
   }
@@ -161,9 +162,9 @@ async function oneShot({ system, user, maxTokens = 700 }) {
     { model: model(), max_tokens: maxTokens, system, messages: [{ role: 'user', content: user }] }
   );
   const text = (res.content || []).filter(b => b.type === 'text').map(b => b.text).join('').trim();
-  if (!text) {
-    console.error('[oneShot:anthropic] empty text. stop_reason=%s blocks=%j',
-      res.stop_reason, (res.content || []).map(b => ({ type: b.type, len: (b.text || '').length })));
+  if (!text || res.stop_reason === 'max_tokens') {
+    console.error('[oneShot:anthropic] text=%d chars stop_reason=%s blocks=%j',
+      text.length, res.stop_reason, (res.content || []).map(b => ({ type: b.type, len: (b.text || '').length })));
   }
   return text;
 }
