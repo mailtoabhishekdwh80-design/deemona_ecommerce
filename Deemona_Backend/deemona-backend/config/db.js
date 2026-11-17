@@ -12,7 +12,9 @@ const pgPool = new Pool({
   } : false,
   max: 20,
   idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 2000,
+  // Neon's free compute suspends when idle; a cold connect can take several seconds, so 2s caused random 500s
+  connectionTimeoutMillis: parseInt(process.env.DB_CONNECT_TIMEOUT_MS) || 15000,
+  keepAlive: true,
 });
 
 // MySQL-compatible wrapper for PostgreSQL
