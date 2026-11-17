@@ -153,7 +153,11 @@ export default function ChatWidget() {
       return fetch(`${BASE}/ai/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...(withAuth && token ? { Authorization: `Bearer ${token}` } : {}) },
-        body: JSON.stringify({ messages: history, lang }),
+        // Only send lang when the shopper has actively picked something other than the
+        // English default — that's treated as "always reply in this language" on the
+        // backend. Leaving it at English keeps the original auto-detect-from-message
+        // behaviour, so typing in Hindi/Tamil/etc. without touching the dropdown still works.
+        body: JSON.stringify({ messages: history, lang: lang !== 'English' ? lang : undefined }),
       });
     };
 
