@@ -1,22 +1,40 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Products } from '../api/index.js';
-import ProductCard from '../components/ProductCard.jsx';
 import Spinner from '../components/Spinner.jsx';
 import { VERTICAL_STORES } from '../lib/verticalStores.js';
 import './VerticalStore.css';
 
-// Products.list() already comes back through the axios interceptor as the
-// raw response body ({ success, data }). We've seen /api/categories return
-// data as a double-nested array, so defend against the same shape here
-// rather than assume /api/products is single-nested.
+// Field helpers mirroring Home.jsx — PostgreSQL returns lowercase column
+// names; these tolerate either casing so this page works regardless of
+// which route/version of the API responds.
+const pid   = p => p.productid ?? p.ProductID;
+const pname = p => p.name ?? p.Name ?? '';
+const price = p => Number(p.price ?? p.Price ?? 0);
+const mrp   = p => Number(p.mrp ?? p.MRP ?? 0);
+const PLACEHOLDER = 'https://via.placeholder.com/200?text=Deemona';
+const pimg = p => {
+  const raw = p.imageurls ?? p.ImageURLs;
+  try {
+    const arr = Array.isArray(raw) ? raw : JSON.parse(raw || '[]');
+    return (Array.isArray(arr) && arr[0]) || PLACEHOLDER;
+  } catch { return typeof raw === 'string' && raw.startsWith('http') ? raw : PLACEHOLDER; }
+};
+const inr = n => '₹' + Number(n || 0).toLocaleString('en-IN');
+
+// Same unwrap logic as Home.jsx's listOf() — the real shape is
+// { success, data: { products: [...], pagination: {...} } }, with a
+// defensive guard for a double-nested array (seen on /api/categories).
+function listOf(res) {
+  let rows = res?.data?.products ?? [];
+  if (Array.isArray(rows[0])) rows = rows[0];
+  return Array.isArray(rows) ? rows : [];
+}
+
 async function fetchCollection({ category, q, limit = 12 }) {
   try {
     const res = await Products.list({ category, q, limit });
-    const list = res?.data;
-    if (Array.isArray(list)) return list;
-    if (Array.isArray(list?.[0])) return list[0];
-    return [];
+    return listOf(res);
   } catch (err) {
     console.error('[VerticalStore] failed to load collection', category, q, err);
     return [];
@@ -28,8 +46,26 @@ function viewAllHref(category, q) {
   return q ? `${base}?q=${encodeURIComponent(q)}` : base;
 }
 
+function ProductTile({ p, navigate }) {
+  const discount = mrp(p) > price(p) ? Math.round((1 - price(p) / mrp(p)) * 100) : 0;
+  return (
+    <div className="vstore-tile" onClick={() => navigate(`/products/${pid(p)}`)}>
+      <div className="vstore-tile-imgwrap">
+        <img src={pimg(p)} alt={pname(p)} loading="lazy" />
+        {discount > 0 && <span className="vstore-tile-badge">-{discount}%</span>}
+      </div>
+      <div className="vstore-tile-name">{pname(p)}</div>
+      <div className="vstore-tile-price">
+        {inr(price(p))}
+        {mrp(p) > price(p) && <span className="vstore-tile-mrp">{inr(mrp(p))}</span>}
+      </div>
+    </div>
+  );
+}
+
 export default function VerticalStore({ slug: slugProp }) {
   const params = useParams();
+  const navigate = useNavigate();
   const slug = slugProp || params.vertical;
   const config = VERTICAL_STORES[slug];
 
@@ -96,7 +132,7 @@ export default function VerticalStore({ slug: slugProp }) {
               </div>
               <div className="vstore-grid">
                 {products.map(p => (
-                  <ProductCard key={p.ProductID} {...p} />
+                  <ProductTile key={pid(p)} p={p} navigate={navigate} />
                 ))}
               </div>
             </section>
