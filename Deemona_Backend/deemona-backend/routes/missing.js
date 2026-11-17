@@ -131,13 +131,16 @@ router.get('/admin/reports/sales', authenticate, adminOnly,
     const { groupBy='day' } = req.query;
     const s = new Date(req.query.from || Date.now()-30*86400000);
     const e = new Date(req.query.to   || Date.now());
-    const dateFmt = { day:"DATE(OrderDate)", week:"YEARWEEK(OrderDate)", month:"DATE_FORMAT(OrderDate,'%Y-%m')" }[groupBy];
+    // Postgres has no YEARWEEK()/DATE_FORMAT(); TO_CHAR(..,'IYYY-IW'/'YYYY-MM') are the equivalents.
+    const dateFmt = { day:"DATE(OrderDate)", week:"TO_CHAR(OrderDate,'IYYY-IW')", month:"TO_CHAR(OrderDate,'YYYY-MM')" }[groupBy];
+    // Postgres' SUM() rejects boolean arguments (MySQL silently casts true/false to 1/0),
+    // so every SUM(<condition>) below is rewritten as SUM(CASE WHEN <condition> THEN 1 ELSE 0 END).
     const [revenue,topProducts,topCategories,paymentBreakdown,returns] = await Promise.all([
-      pool.execute(`SELECT ${dateFmt} AS Period,COUNT(*) AS Orders,COALESCE(SUM(CASE WHEN Status NOT IN('cancelled','refunded') THEN TotalAmount ELSE 0 END),0) AS Revenue,COALESCE(AVG(CASE WHEN Status NOT IN('cancelled','refunded') THEN TotalAmount END),0) AS AOV,SUM(Status='cancelled') AS Cancelled,COUNT(DISTINCT CustomerID) AS UniqueCustomers FROM Orders WHERE OrderDate BETWEEN ? AND ? GROUP BY Period ORDER BY Period`, [s,e]),
+      pool.execute(`SELECT ${dateFmt} AS Period,COUNT(*) AS Orders,COALESCE(SUM(CASE WHEN Status NOT IN('cancelled','refunded') THEN TotalAmount ELSE 0 END),0) AS Revenue,COALESCE(AVG(CASE WHEN Status NOT IN('cancelled','refunded') THEN TotalAmount END),0) AS AOV,SUM(CASE WHEN Status='cancelled' THEN 1 ELSE 0 END) AS Cancelled,COUNT(DISTINCT CustomerID) AS UniqueCustomers FROM Orders WHERE OrderDate BETWEEN ? AND ? GROUP BY Period ORDER BY Period`, [s,e]),
       pool.execute(`SELECT p.ProductID,p.Name,p.SKU,SUM(oi.Quantity) AS UnitsSold,SUM(oi.Quantity*oi.UnitPrice) AS Revenue FROM OrderItems oi INNER JOIN Products p ON p.ProductID=oi.ProductID INNER JOIN Orders o ON o.OrderID=oi.OrderID WHERE o.Status NOT IN('cancelled','refunded') AND o.OrderDate BETWEEN ? AND ? GROUP BY p.ProductID ORDER BY Revenue DESC LIMIT 10`, [s,e]),
       pool.execute(`SELECT c.CategoryName,SUM(oi.Quantity*oi.UnitPrice) AS Revenue,SUM(oi.Quantity) AS UnitsSold FROM OrderItems oi INNER JOIN Products p ON p.ProductID=oi.ProductID INNER JOIN Categories c ON c.CategoryID=p.CategoryID INNER JOIN Orders o ON o.OrderID=oi.OrderID WHERE o.Status NOT IN('cancelled','refunded') AND o.OrderDate BETWEEN ? AND ? GROUP BY c.CategoryID ORDER BY Revenue DESC`, [s,e]),
       pool.execute(`SELECT p.PaymentMethod,COUNT(*) AS Transactions,SUM(p.Amount) AS TotalAmount FROM Payments p INNER JOIN Orders o ON o.OrderID=p.OrderID WHERE p.PaymentStatus='completed' AND o.OrderDate BETWEEN ? AND ? GROUP BY p.PaymentMethod ORDER BY TotalAmount DESC`, [s,e]),
-      pool.execute(`SELECT COUNT(*) AS TotalOrders,SUM(Status='returned') AS Returns,SUM(Status='cancelled') AS Cancellations,ROUND(SUM(Status='returned')*100.0/NULLIF(COUNT(*),0),2) AS ReturnRate FROM Orders WHERE OrderDate BETWEEN ? AND ?`, [s,e]),
+      pool.execute(`SELECT COUNT(*) AS TotalOrders,SUM(CASE WHEN Status='returned' THEN 1 ELSE 0 END) AS Returns,SUM(CASE WHEN Status='cancelled' THEN 1 ELSE 0 END) AS Cancellations,ROUND(SUM(CASE WHEN Status='returned' THEN 1 ELSE 0 END)*100.0/NULLIF(COUNT(*),0),2) AS ReturnRate FROM Orders WHERE OrderDate BETWEEN ? AND ?`, [s,e]),
     ]);
     ok(res, { period:{from:s,to:e,groupBy}, revenueByPeriod:revenue[0], topProducts:topProducts[0], topCategories:topCategories[0], paymentBreakdown:paymentBreakdown[0], returnsAndCancellations:returns[0][0] });
   })
@@ -145,9 +148,9 @@ router.get('/admin/reports/sales', authenticate, adminOnly,
 
 router.get('/admin/reports/inventory', authenticate, adminOnly, wrap(async (req,res) => {
   const [summary,slowMoving,fastMoving,outOfStock] = await Promise.all([
-    pool.execute(`SELECT COUNT(*) AS TotalSKUs,SUM(StockQuantity) AS TotalUnits,COALESCE(SUM(StockQuantity*COALESCE(CostPrice,Price)),0) AS StockValue,SUM(StockQuantity=0) AS OutOfStock,SUM(StockQuantity<=ReorderLevel AND StockQuantity>0) AS LowStock FROM Products WHERE IsActive=true`),
-    pool.execute(`SELECT p.ProductID,p.Name,p.SKU,p.StockQuantity,COALESCE(SUM(oi.Quantity),0) AS UnitsSold30Days FROM Products p LEFT JOIN OrderItems oi ON oi.ProductID=p.ProductID LEFT JOIN Orders o ON o.OrderID=oi.OrderID AND o.OrderDate>=DATE_SUB(NOW(),INTERVAL 30 DAY) AND o.Status NOT IN('cancelled') WHERE p.IsActive=true AND p.StockQuantity>0 GROUP BY p.ProductID ORDER BY UnitsSold30Days ASC,p.StockQuantity DESC LIMIT 10`),
-    pool.execute(`SELECT p.ProductID,p.Name,p.SKU,p.StockQuantity,SUM(oi.Quantity) AS UnitsSold30Days FROM Products p INNER JOIN OrderItems oi ON oi.ProductID=p.ProductID INNER JOIN Orders o ON o.OrderID=oi.OrderID AND o.OrderDate>=DATE_SUB(NOW(),INTERVAL 30 DAY) AND o.Status NOT IN('cancelled') WHERE p.IsActive=true GROUP BY p.ProductID ORDER BY UnitsSold30Days DESC LIMIT 10`),
+    pool.execute(`SELECT COUNT(*) AS TotalSKUs,SUM(StockQuantity) AS TotalUnits,COALESCE(SUM(StockQuantity*COALESCE(CostPrice,Price)),0) AS StockValue,SUM(CASE WHEN StockQuantity=0 THEN 1 ELSE 0 END) AS OutOfStock,SUM(CASE WHEN StockQuantity<=ReorderLevel AND StockQuantity>0 THEN 1 ELSE 0 END) AS LowStock FROM Products WHERE IsActive=true`),
+    pool.execute(`SELECT p.ProductID,p.Name,p.SKU,p.StockQuantity,COALESCE(SUM(oi.Quantity),0) AS UnitsSold30Days FROM Products p LEFT JOIN OrderItems oi ON oi.ProductID=p.ProductID LEFT JOIN Orders o ON o.OrderID=oi.OrderID AND o.OrderDate>=NOW()-INTERVAL '30 days' AND o.Status NOT IN('cancelled') WHERE p.IsActive=true AND p.StockQuantity>0 GROUP BY p.ProductID ORDER BY UnitsSold30Days ASC,p.StockQuantity DESC LIMIT 10`),
+    pool.execute(`SELECT p.ProductID,p.Name,p.SKU,p.StockQuantity,SUM(oi.Quantity) AS UnitsSold30Days FROM Products p INNER JOIN OrderItems oi ON oi.ProductID=p.ProductID INNER JOIN Orders o ON o.OrderID=oi.OrderID AND o.OrderDate>=NOW()-INTERVAL '30 days' AND o.Status NOT IN('cancelled') WHERE p.IsActive=true GROUP BY p.ProductID ORDER BY UnitsSold30Days DESC LIMIT 10`),
     pool.execute(`SELECT p.ProductID,p.Name,p.SKU,p.ReorderLevel,s.Name AS SupplierName FROM Products p LEFT JOIN Suppliers s ON s.SupplierID=p.SupplierID WHERE p.StockQuantity=0 AND p.IsActive=true ORDER BY p.Name`),
   ]);
   ok(res, { summary:summary[0][0], slowMoving:slowMoving[0], fastMoving:fastMoving[0], outOfStock:outOfStock[0] });
@@ -155,10 +158,10 @@ router.get('/admin/reports/inventory', authenticate, adminOnly, wrap(async (req,
 
 router.get('/admin/reports/customers', authenticate, adminOnly, wrap(async (req,res) => {
   const [summary,tiers,topCustomers,churn] = await Promise.all([
-    pool.execute(`SELECT COUNT(*) AS Total,SUM(AccountStatus='active') AS Active,SUM(AccountStatus='suspended') AS Suspended,SUM(RegistrationDate>=DATE_SUB(NOW(),INTERVAL 30 DAY)) AS NewLast30Days,AVG(LoyaltyPoints) AS AvgLoyaltyPoints FROM Customers`),
+    pool.execute(`SELECT COUNT(*) AS Total,SUM(CASE WHEN AccountStatus='active' THEN 1 ELSE 0 END) AS Active,SUM(CASE WHEN AccountStatus='suspended' THEN 1 ELSE 0 END) AS Suspended,SUM(CASE WHEN RegistrationDate>=NOW()-INTERVAL '30 days' THEN 1 ELSE 0 END) AS NewLast30Days,AVG(LoyaltyPoints) AS AvgLoyaltyPoints FROM Customers`),
     pool.execute("SELECT LoyaltyTier,COUNT(*) AS CustomerCount,AVG(LoyaltyPoints) AS AvgPoints FROM Customers WHERE AccountStatus='active' GROUP BY LoyaltyTier ORDER BY CustomerCount DESC"),
     pool.execute(`SELECT c.CustomerID,CONCAT(c.FirstName,' ',c.LastName) AS Name,c.Email,c.LoyaltyTier,c.LoyaltyPoints,COUNT(DISTINCT o.OrderID) AS Orders,COALESCE(SUM(o.TotalAmount),0) AS LifetimeValue FROM Customers c LEFT JOIN Orders o ON o.CustomerID=c.CustomerID AND o.Status NOT IN('cancelled','refunded') GROUP BY c.CustomerID ORDER BY LifetimeValue DESC LIMIT 10`),
-    pool.execute(`SELECT COUNT(*) AS ChurnedCustomers FROM Customers c WHERE c.AccountStatus='active' AND NOT EXISTS (SELECT 1 FROM Orders o WHERE o.CustomerID=c.CustomerID AND o.OrderDate>=DATE_SUB(NOW(),INTERVAL 90 DAY)) AND EXISTS (SELECT 1 FROM Orders o2 WHERE o2.CustomerID=c.CustomerID)`),
+    pool.execute(`SELECT COUNT(*) AS ChurnedCustomers FROM Customers c WHERE c.AccountStatus='active' AND NOT EXISTS (SELECT 1 FROM Orders o WHERE o.CustomerID=c.CustomerID AND o.OrderDate>=NOW()-INTERVAL '90 days') AND EXISTS (SELECT 1 FROM Orders o2 WHERE o2.CustomerID=c.CustomerID)`),
   ]);
   ok(res, { summary:summary[0][0], tierBreakdown:tiers[0], topCustomers:topCustomers[0], churn:churn[0][0] });
 }));

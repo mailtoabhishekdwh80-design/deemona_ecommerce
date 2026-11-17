@@ -699,7 +699,7 @@ router.get('/report/turnover', authenticate, adminOnly, wrap(async (req, res) =>
     FROM Products p
     LEFT JOIN Categories c  ON c.CategoryID = p.CategoryID
     LEFT JOIN OrderItems  oi ON oi.ProductID = p.ProductID
-      AND oi.CreatedAt >= DATE_SUB(NOW(), INTERVAL ? DAY)
+      AND oi.CreatedAt >= NOW() - (?*INTERVAL '1 day')
     WHERE p.IsActive=true
     GROUP BY p.ProductID
     ORDER BY TurnoverRatio DESC
@@ -719,13 +719,13 @@ router.get('/report/dead-stock', authenticate, adminOnly, wrap(async (req, res) 
       p.StockQuantity, p.ReorderLevel,
       p.CostPrice, (p.StockQuantity * p.CostPrice) AS TiedUpCapital,
       p.CreatedAt AS AddedOn,
-      DATEDIFF(NOW(), p.UpdatedAt) AS DaysSinceUpdate
+      EXTRACT(DAY FROM (NOW() - p.UpdatedAt)) AS DaysSinceUpdate
     FROM Products p
     LEFT JOIN Categories c ON c.CategoryID=p.CategoryID
     WHERE p.IsActive=true AND p.StockQuantity > 0
       AND p.ProductID NOT IN (
         SELECT DISTINCT oi.ProductID FROM OrderItems oi
-        WHERE oi.CreatedAt >= DATE_SUB(NOW(), INTERVAL ? DAY)
+        WHERE oi.CreatedAt >= NOW() - (?*INTERVAL '1 day')
       )
     ORDER BY TiedUpCapital DESC
   `, [parseInt(days)]);
@@ -792,7 +792,7 @@ router.get('/reorder-suggestions', authenticate, adminOnly, wrap(async (req, res
     LEFT JOIN Categories c  ON c.CategoryID = p.CategoryID
     LEFT JOIN Suppliers   s  ON s.SupplierID  = p.SupplierID
     LEFT JOIN OrderItems  oi ON oi.ProductID  = p.ProductID
-      AND oi.CreatedAt >= DATE_SUB(NOW(), INTERVAL 30 DAY)
+      AND oi.CreatedAt >= NOW() - INTERVAL '30 days'
     WHERE p.IsActive=true AND p.StockQuantity <= p.ReorderLevel * 1.5
     GROUP BY p.ProductID
     ORDER BY DaysOfStockLeft ASC
@@ -821,54 +821,30 @@ router.patch('/:id/reorder-level', authenticate, adminOnly,
 // SECTION 8 — DATABASE SETUP (Run once to create PO tables)
 // ══════════════════════════════════════════════════════════════════════════════
 
-// POST /api/inventory/setup (admin only — creates PO tables if not exist)
+// POST /api/inventory/setup — DISABLED (see note below). Kept, not deleted,
+// per the audit rule against removing existing endpoints without flagging.
+//
+// This endpoint originally ran raw CREATE TABLE/ALTER TABLE statements using
+// MySQL-only syntax (AUTO_INCREMENT, inline ENUM, DATETIME, "ON UPDATE
+// CURRENT_TIMESTAMP") that is not valid Postgres — so calling it has always
+// thrown a syntax error, on every environment since the Postgres migration.
+// It also defined PurchaseOrders/PurchaseOrderItems with a DIFFERENT shape
+// than the tables that actually exist in postgres_schema.sql today
+// (PurchaseOrderItems' key column there is POItemID, not POIID; PONumber,
+// ReceivedAt and ReceivedNotes don't exist on the live PurchaseOrders table
+// at all) — so even with the syntax fixed, "CREATE TABLE IF NOT EXISTS"
+// would silently no-op against the real tables and never actually add
+// those columns. That mismatch suggests the purchase-order feature itself
+// may have unmet column assumptions elsewhere in this file and needs its
+// own, separate audit before anyone resumes relying on it — not something
+// to patch blind inside a setup endpoint.
+//
+// The Suppliers-column half of this endpoint (ContactName, GSTNumber,
+// PaymentTerms, LeadTimeDays, Notes, CompanyName) is handled correctly now
+// by migrations/phase3_affiliate_supplier_fix.sql, so nothing is lost by
+// disabling the endpoint.
 router.post('/setup', authenticate, adminOnly, wrap(async (req, res) => {
-  await pool.execute(`
-    CREATE TABLE IF NOT EXISTS PurchaseOrders (
-      POID                INT AUTO_INCREMENT PRIMARY KEY,
-      PONumber            VARCHAR(50)  NOT NULL UNIQUE,
-      SupplierID          INT          NULL,
-      Status              ENUM('pending','partial','received','cancelled') NOT NULL DEFAULT 'pending',
-      TotalAmount         DECIMAL(12,2) NOT NULL DEFAULT 0,
-      Notes               TEXT          NULL,
-      ExpectedDeliveryDate DATE         NULL,
-      ReceivedAt          DATETIME      NULL,
-      ReceivedNotes       TEXT          NULL,
-      CreatedBy           INT           NULL,
-      CreatedAt           DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      UpdatedAt           DATETIME      NULL ON UPDATE CURRENT_TIMESTAMP,
-      FOREIGN KEY (SupplierID) REFERENCES Suppliers(SupplierID) ON DELETE SET NULL
-    )
-  `);
-
-  await pool.execute(`
-    CREATE TABLE IF NOT EXISTS PurchaseOrderItems (
-      POIID       INT AUTO_INCREMENT PRIMARY KEY,
-      POID        INT            NOT NULL,
-      ProductID   INT            NOT NULL,
-      OrderedQty  INT            NOT NULL DEFAULT 0,
-      ReceivedQty INT            NOT NULL DEFAULT 0,
-      UnitCost    DECIMAL(10,2)  NOT NULL DEFAULT 0,
-      TotalCost   DECIMAL(12,2)  NOT NULL DEFAULT 0,
-      FOREIGN KEY (POID)      REFERENCES PurchaseOrders(POID) ON DELETE CASCADE,
-      FOREIGN KEY (ProductID) REFERENCES Products(ProductID)  ON DELETE CASCADE
-    )
-  `);
-
-  // Add columns to Suppliers if missing
-  const alterCols = [
-    "ADD COLUMN IF NOT EXISTS ContactName   VARCHAR(150) NULL",
-    "ADD COLUMN IF NOT EXISTS ContactPhone  VARCHAR(30)  NULL",
-    "ADD COLUMN IF NOT EXISTS GSTNumber     VARCHAR(20)  NULL",
-    "ADD COLUMN IF NOT EXISTS PaymentTerms  VARCHAR(100) NULL",
-    "ADD COLUMN IF NOT EXISTS LeadTimeDays  INT          NULL DEFAULT 7",
-    "ADD COLUMN IF NOT EXISTS Notes         TEXT         NULL",
-  ];
-  for (const col of alterCols) {
-    await pool.execute(`ALTER TABLE Suppliers ${col}`).catch(() => {});
-  }
-
-  ok(res, { message: 'Inventory tables created/verified successfully' });
+  fail(res, 'This setup endpoint is disabled: it targeted an outdated, MySQL-only schema definition. Supplier columns are now managed by migrations/phase3_affiliate_supplier_fix.sql; the PurchaseOrders/PurchaseOrderItems column-naming mismatch it also revealed needs its own audit before any fix.', 410);
 }));
 
 module.exports = router;

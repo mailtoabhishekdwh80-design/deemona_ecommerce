@@ -240,7 +240,11 @@ router.post('/affiliates/track', wrap(async (req,res) => {
   const [[order]] = await pool.execute('SELECT TotalAmount FROM Orders WHERE OrderID=?', [parseInt(orderID)]);
   if (!order) return fail(res, 'Order not found', 404);
   const commission = Math.round(order.TotalAmount*(aff.CommissionRate/100)*100)/100;
-  await pool.execute('INSERT INTO AffiliateConversions(AffiliateID,OrderID,CommissionEarned) VALUES(?,?,?) ON DUPLICATE KEY UPDATE CommissionEarned=VALUES(CommissionEarned)', [aff.AffiliateID, parseInt(orderID), commission]);
+  // Postgres has no "ON DUPLICATE KEY UPDATE" (that's MySQL-only syntax);
+  // the equivalent here is "ON CONFLICT ... DO UPDATE SET", using the
+  // (AffiliateID, OrderID) unique constraint added in
+  // migrations/phase3_affiliate_supplier_fix.sql as the conflict target.
+  await pool.execute('INSERT INTO AffiliateConversions(AffiliateID,OrderID,CommissionEarned) VALUES(?,?,?) ON CONFLICT (AffiliateID,OrderID) DO UPDATE SET CommissionEarned=EXCLUDED.CommissionEarned', [aff.AffiliateID, parseInt(orderID), commission]);
   await pool.execute('UPDATE Affiliates SET TotalEarnings=TotalEarnings+?,TotalClicks=TotalClicks+1 WHERE AffiliateID=?', [commission, aff.AffiliateID]);
   ok(res, { message:'Conversion tracked', commission });
 }));
@@ -344,18 +348,19 @@ router.get('/admin/dashboard', authenticate, adminOnly, wrap(async (req,res) => 
 router.get('/admin/analytics/revenue', authenticate, adminOnly, wrap(async (req,res) => {
   const days = parseInt(req.query.days||30);
   const [daily,byMethod,refundRate] = await Promise.all([
-    pool.execute(`SELECT DATE(OrderDate) AS Date,COUNT(*) AS Orders,COALESCE(SUM(TotalAmount),0) AS Revenue FROM Orders WHERE Status NOT IN ('cancelled','refunded') AND OrderDate>=DATE_SUB(NOW(),INTERVAL ? DAY) GROUP BY DATE(OrderDate) ORDER BY Date ASC`, [days]),
-    pool.execute(`SELECT PaymentMethod,COUNT(*) AS Orders,COALESCE(SUM(TotalAmount),0) AS Revenue FROM Orders WHERE Status NOT IN ('cancelled','refunded') AND OrderDate>=DATE_SUB(NOW(),INTERVAL ? DAY) GROUP BY PaymentMethod ORDER BY Revenue DESC`, [days]),
-    pool.execute(`SELECT ROUND(COUNT(CASE WHEN Status IN ('returned','refunded') THEN 1 END)*100.0/NULLIF(COUNT(*),0),2) AS RefundRate FROM Orders WHERE OrderDate>=DATE_SUB(NOW(),INTERVAL ? DAY)`, [days]),
+    // Postgres has no DATE_SUB(); "NOW() - ($1 * INTERVAL '1 day')" is the parameterized equivalent.
+    pool.execute(`SELECT DATE(OrderDate) AS Date,COUNT(*) AS Orders,COALESCE(SUM(TotalAmount),0) AS Revenue FROM Orders WHERE Status NOT IN ('cancelled','refunded') AND OrderDate>=NOW()-(?*INTERVAL '1 day') GROUP BY DATE(OrderDate) ORDER BY Date ASC`, [days]),
+    pool.execute(`SELECT PaymentMethod,COUNT(*) AS Orders,COALESCE(SUM(TotalAmount),0) AS Revenue FROM Orders WHERE Status NOT IN ('cancelled','refunded') AND OrderDate>=NOW()-(?*INTERVAL '1 day') GROUP BY PaymentMethod ORDER BY Revenue DESC`, [days]),
+    pool.execute(`SELECT ROUND(COUNT(CASE WHEN Status IN ('returned','refunded') THEN 1 END)*100.0/NULLIF(COUNT(*),0),2) AS RefundRate FROM Orders WHERE OrderDate>=NOW()-(?*INTERVAL '1 day')`, [days]),
   ]);
   ok(res, { daily:daily[0], byMethod:byMethod[0], refundRate:refundRate[0][0]?.RefundRate||0, period:days });
 }));
 
 router.get('/admin/analytics/customers', authenticate, adminOnly, wrap(async (req,res) => {
   const [acquisition,retention,tiers] = await Promise.all([
-    pool.execute("SELECT DATE_FORMAT(RegistrationDate,'%Y-%m') AS Month,COUNT(*) AS NewCustomers FROM Customers GROUP BY DATE_FORMAT(RegistrationDate,'%Y-%m') ORDER BY Month DESC LIMIT 12"),
+    pool.execute("SELECT TO_CHAR(RegistrationDate,'YYYY-MM') AS Month,COUNT(*) AS NewCustomers FROM Customers GROUP BY TO_CHAR(RegistrationDate,'YYYY-MM') ORDER BY Month DESC LIMIT 12"),
     pool.execute(`SELECT
-      (SELECT COUNT(DISTINCT CustomerID) FROM Orders WHERE OrderDate>=DATE_SUB(NOW(),INTERVAL 30 DAY)) AS ActiveLast30Days,
+      (SELECT COUNT(DISTINCT CustomerID) FROM Orders WHERE OrderDate>=NOW()-INTERVAL '30 days') AS ActiveLast30Days,
       (SELECT COUNT(*) FROM Customers WHERE AccountStatus='active') AS TotalActive,
       (SELECT ROUND(AVG(order_count),2) FROM (SELECT CustomerID,COUNT(*) AS order_count FROM Orders GROUP BY CustomerID) t) AS AvgOrdersPerCustomer`),
     pool.execute('SELECT LoyaltyTier,COUNT(*) AS Count FROM Customers WHERE AccountStatus=\'active\' GROUP BY LoyaltyTier'),
