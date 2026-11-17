@@ -16,6 +16,9 @@ const { ok, fail, wrap, validate } = require('../middleware/index');
 const EmailService = require('../services/email');
 
 // Helper functions - use lowercase field names for PostgreSQL
+// db shim's execute() returns [[rows],[fields]]; this returns the plain rows array either way
+const rowsOf = (r) => { const a = r[0]; return Array.isArray(a[0]) ? a[0] : a; };
+
 const userPayload = (c, role='customer') => ({ 
   id: c.customerid || c.CustomerID, 
   email: c.email || c.Email, 
@@ -38,14 +41,14 @@ router.post('/register',
    body('phone').optional().isMobilePhone()], validate,
   wrap(async (req,res) => {
     const { firstName, lastName, email, phone, password } = req.body;
-    const [ex] = await pool.execute('SELECT 1 FROM Customers WHERE Email=?', [email]);
+    const ex = rowsOf(await pool.execute('SELECT 1 FROM Customers WHERE Email=?', [email]));
     if (ex.length) return fail(res, 'Email already registered', 409);
 
     const hash = await bcrypt.hash(password, 12);
-    const [rows] = await pool.execute(
+    const rows = rowsOf(await pool.execute(
       'INSERT INTO Customers(FirstName,LastName,Email,PhoneNumber,PasswordHash,LoyaltyPoints) VALUES(?,?,?,?,?,100) RETURNING CustomerID,FirstName,LastName,Email,LoyaltyPoints',
       [firstName, lastName, email, phone||null, hash]
-    );
+    ));
     const customer = rows[0];
     const payload  = userPayload(customer);
     const access   = signAccess(payload);
@@ -61,13 +64,12 @@ router.post('/login',
   [body('email').isEmail().normalizeEmail(), body('password').notEmpty()], validate,
   wrap(async (req,res) => {
     const { email, password, totpCode } = req.body;
-    const [rows] = await pool.execute(
+    const rows = rowsOf(await pool.execute(
       'SELECT CustomerID,FirstName,LastName,Email,PasswordHash,accountstatus,FailedAttempts,LockedUntil,TwoFactorEnabled,LoyaltyPoints,LoyaltyTier FROM Customers WHERE Email=?',
       [email]
-    );
+    ));
     if (!rows.length) return fail(res, 'Invalid credentials', 401);
-    const c = rows[0][0];  // Get object from array
-    console.log('DEBUG - Full customer object:', c);
+    const c = rows[0];
     
     if (c.accountstatus !== 'active') {
       return fail(res, 'Account inactive', 403);
