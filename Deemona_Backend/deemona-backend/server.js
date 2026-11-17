@@ -101,6 +101,7 @@ app.use('/api',           missingRoutes);
 app.use('/api/ai', require('./routes/ai'));
 app.use('/api/reco',    require('./routes/reco'));
 app.use('/api/compare', require('./routes/compare'));
+app.use('/api/admin',   require('./routes/adminMigrate'));
 
 // 404
 app.use('/api/*', (req, res) => {
