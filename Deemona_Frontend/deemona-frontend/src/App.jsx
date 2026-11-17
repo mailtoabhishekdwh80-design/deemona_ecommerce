@@ -23,6 +23,7 @@ const OrderDetail = lazy(() => import('./pages/OrderDetail.jsx'));
 const Wishlist    = lazy(() => import('./pages/Wishlist.jsx'));
 const NotFound    = lazy(() => import('./pages/NotFound.jsx'));
 const Compare     = lazy(() => import('./pages/Compare.jsx'));
+const VerticalStore = lazy(() => import('./pages/VerticalStore.jsx'));
 const Terms       = lazy(() => import('./pages/legal/Terms.jsx'));
 const Privacy     = lazy(() => import('./pages/legal/Privacy.jsx'));
 const AUP         = lazy(() => import('./pages/legal/AUP.jsx'));
@@ -80,6 +81,11 @@ export default function App() {
             <Route path="/products/:id"  element={<ProductDetail />} />
             <Route path="/search"       element={<Shop />} />
             <Route path="/compare"      element={<Compare />} />
+
+            {/* Phase 4: branded vertical landing pages */}
+            <Route path="/lab-kits"     element={<VerticalStore slug="lab-kits" />} />
+            <Route path="/pawbook"      element={<VerticalStore slug="pawbook" />} />
+            <Route path="/rasoi"        element={<VerticalStore slug="rasoi" />} />
 
             {/* Auth */}
             <Route path="/auth"         element={<RedirectIfAuthed><Auth /></RedirectIfAuthed>} />
