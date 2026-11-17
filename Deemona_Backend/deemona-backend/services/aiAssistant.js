@@ -141,21 +141,31 @@ async function runOpenAI({ system, messages, tools, emit }) {
 }
 
 // ── Single answer without tools (comparison verdicts) ─────────────────────
-async function oneShot({ system, user, maxTokens = 500 }) {
+async function oneShot({ system, user, maxTokens = 700 }) {
   if (provider() === 'openai') {
     const res = await postJSON(
       'https://api.openai.com/v1/chat/completions',
       { authorization: `Bearer ${process.env.AI_API_KEY}` },
       { model: model(), max_tokens: maxTokens, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }
     );
-    return (res.choices?.[0]?.message?.content || '').trim();
+    const text = (res.choices?.[0]?.message?.content || '').trim();
+    if (!text) {
+      console.error('[oneShot:openai] empty text. finish_reason=%s raw=%j',
+        res.choices?.[0]?.finish_reason, res.choices?.[0]?.message);
+    }
+    return text;
   }
   const res = await postJSON(
     'https://api.anthropic.com/v1/messages',
     { 'x-api-key': process.env.AI_API_KEY, 'anthropic-version': '2023-06-01' },
     { model: model(), max_tokens: maxTokens, system, messages: [{ role: 'user', content: user }] }
   );
-  return (res.content || []).filter(b => b.type === 'text').map(b => b.text).join('').trim();
+  const text = (res.content || []).filter(b => b.type === 'text').map(b => b.text).join('').trim();
+  if (!text) {
+    console.error('[oneShot:anthropic] empty text. stop_reason=%s blocks=%j',
+      res.stop_reason, (res.content || []).map(b => ({ type: b.type, len: (b.text || '').length })));
+  }
+  return text;
 }
 
 // ── Entry point ───────────────────────────────────────────────────────────
