@@ -102,6 +102,7 @@ app.use('/api/ai', require('./routes/ai'));
 app.use('/api/reco',    require('./routes/reco'));
 app.use('/api/compare', require('./routes/compare'));
 app.use('/api/admin',   require('./routes/adminMigrate'));
+app.use('/api/sellers', require('./routes/sellers'));   // feature-flagged: FEATURE_SELLERS=true
 
 // 404
 app.use('/api/*', (req, res) => {
