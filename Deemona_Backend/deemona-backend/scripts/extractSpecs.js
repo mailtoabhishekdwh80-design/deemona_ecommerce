@@ -7,6 +7,7 @@
 //   node scripts/extractSpecs.js                         all products without specs
 //   node scripts/extractSpecs.js --category Mobiles      one category
 //   node scripts/extractSpecs.js --redo                  also redo products that have specs
+//   node scripts/extractSpecs.js --batch 4 --pause 3000  smaller/slower, if you hit rate limits
 'use strict';
 require('dotenv').config();
 const { query, isTrue, hasSpecs } = require('../services/sql');
@@ -20,7 +21,9 @@ const DRY = flag('dry-run');
 const REDO = flag('redo');
 const LIMIT = parseInt(opt('limit') || '0', 10);
 const CATEGORY = opt('category');
-const BATCH = 8;
+const BATCH = parseInt(opt('batch') || '6', 10);
+const PAUSE_MS = parseInt(opt('pause') || '1500', 10);   // gap between batches, to stay under rate limits
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 const SYSTEM = `You extract product specifications for an online store.
 For each product, return ONLY specifications that are explicitly stated in its name or description.
@@ -49,6 +52,34 @@ function clean(specs) {
   return out;
 }
 
+// Busy/overloaded/network errors are retried with growing waits (5s, 10s, 20s, 40s, 80s).
+const retryable = e => [408, 409, 429, 500, 502, 503, 504, 529].includes(e.status)
+  || /abort|timeout|ECONNRESET|ETIMEDOUT|fetch failed|overloaded/i.test(e.message || '');
+
+async function askWithRetry(input) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return parseJSON(await oneShot({ system: SYSTEM, user: JSON.stringify(input), maxTokens: 400 * input.length + 400 }));
+    } catch (e) {
+      if (!retryable(e) || attempt >= 5) throw e;
+      const wait = 5000 * 2 ** attempt;
+      process.stdout.write(`\n  AI busy (${e.status || e.message.slice(0, 40)}), waiting ${wait / 1000}s…`);
+      await sleep(wait);
+    }
+  }
+}
+
+// If a reply is cut off or unreadable, split the batch and try the halves.
+async function extract(input) {
+  try {
+    return await askWithRetry(input);
+  } catch (e) {
+    if (input.length === 1 || retryable(e)) throw e;
+    const mid = Math.ceil(input.length / 2);
+    return { ...(await extract(input.slice(0, mid))), ...(await extract(input.slice(mid))) };
+  }
+}
+
 (async () => {
   if (!aiConfigured()) { console.error('Set AI_API_KEY (and AI_PROVIDER) first.'); process.exit(1); }
   if (!(await hasSpecs())) { console.error('Run migrations/phase2.sql first (specs column is missing).'); process.exit(1); }
@@ -74,7 +105,7 @@ function clean(specs) {
       description: r.description ? String(r.description).slice(0, 1500) : '',
     }));
     try {
-      const result = parseJSON(await oneShot({ system: SYSTEM, user: JSON.stringify(input), maxTokens: 1500 }));
+      const result = await extract(input);
       for (const r of batch) {
         const specs = clean(result[r.productid] ?? result[String(r.productid)]);
         if (DRY) {
@@ -87,8 +118,9 @@ function clean(specs) {
       }
     } catch (e) {
       failed += batch.length;
-      console.error(`Batch starting #${batch[0].productid} failed: ${e.message}`);
+      console.error(`\nBatch starting #${batch[0].productid} failed: ${e.status ? `[${e.status}] ` : ''}${e.message.slice(0, 200)}`);
     }
+    if (i + BATCH < rows.length) await sleep(PAUSE_MS);
     process.stdout.write(`\r${Math.min(i + BATCH, rows.length)}/${rows.length} done`);
   }
   console.log(`\nWith specs: ${saved} · nothing stated: ${empty} · failed: ${failed}`);
