@@ -4,6 +4,7 @@ import { useCart } from '../context/CartContext.jsx';
 import { Wishlist } from '../api/index.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
+import { CompareToggle } from '../context/CompareContext.jsx';
 
 export default function ProductCard({ product, compact = false }) {
   const { isAuthed } = useAuth();
@@ -118,6 +119,15 @@ export default function ProductCard({ product, compact = false }) {
           ) : StockQuantity <= 5 ? (
             <div style={{ fontSize: 12, color: '#B12704', fontWeight: 600 }}>Only {StockQuantity} left in stock</div>
           ) : null}
+
+          {!compact && (
+            <div
+              onClick={e => { e.preventDefault(); e.stopPropagation(); }}
+              style={{ marginTop: 6, fontSize: 12 }}
+            >
+              <CompareToggle id={ProductID} name={Name} />
+            </div>
+          )}
 
           {!compact && (
             <button onClick={handleAddCart} disabled={!inStock || adding}
