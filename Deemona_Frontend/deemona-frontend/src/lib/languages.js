@@ -29,4 +29,9 @@ export const getSavedLang = () => {
   catch { return 'English'; }
 };
 
-export const saveLang = name => { try { localStorage.setItem(LANG_STORAGE_KEY, name); } catch { /* storage unavailable */ } };
+export const LANG_CHANGE_EVENT = 'deemona-lang-change';
+
+export const saveLang = name => {
+  try { localStorage.setItem(LANG_STORAGE_KEY, name); } catch { /* storage unavailable */ }
+  try { window.dispatchEvent(new Event(LANG_CHANGE_EVENT)); } catch { /* no window */ }
+};

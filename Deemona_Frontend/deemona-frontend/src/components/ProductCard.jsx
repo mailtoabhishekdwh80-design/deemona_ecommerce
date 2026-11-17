@@ -5,12 +5,14 @@ import { Wishlist } from '../api/index.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
 import { CompareToggle } from '../context/CompareContext.jsx';
+import { useT } from '../lib/useT.js';
 
 export default function ProductCard({ product, compact = false }) {
   const { isAuthed } = useAuth();
   const { addItem }  = useCart();
   const { add: toast } = useToast();
   const navigate     = useNavigate();
+  const t = useT();
   const [adding,     setAdding]     = useState(false);
   const [wishlisted, setWishlisted] = useState(false);
 
@@ -42,8 +44,8 @@ export default function ProductCard({ product, compact = false }) {
   if (!isAuthed) { navigate('/auth'); return; }
   setAdding(true);
   const productId = product.productid || product.ProductID;
-  try { await addItem(productId, 1); toast(`Added to cart`, 'success'); }
-  catch (err) { toast(err?.error || 'Could not add to cart', 'error'); }
+  try { await addItem(productId, 1); toast(t('added_to_cart'), 'success'); }
+  catch (err) { toast(err?.error || t('could_not_add_to_cart'), 'error'); }
   finally { setAdding(false); }
 };
 
@@ -52,7 +54,7 @@ export default function ProductCard({ product, compact = false }) {
     if (!isAuthed) { navigate('/auth'); return; }
     try {
       if (wishlisted) { await Wishlist.remove(ProductID); setWishlisted(false); }
-      else { await Wishlist.add(ProductID); setWishlisted(true); toast('Saved to Wishlist', 'success'); }
+      else { await Wishlist.add(ProductID); setWishlisted(true); toast(t('saved_to_wishlist'), 'success'); }
     } catch {}
   };
 
@@ -111,13 +113,13 @@ export default function ProductCard({ product, compact = false }) {
               <span style={{ fontSize: 18, fontWeight: 700, color: '#B12704' }}>₹{Price?.toLocaleString('en-IN')}</span>
               {discount > 0 && <span style={{ fontSize: 12, color: '#565959', textDecoration: 'line-through' }}>₹{MRP?.toLocaleString('en-IN')}</span>}
             </div>
-            {discount >= 5 && <div style={{ fontSize: 11, color: '#007600', fontWeight: 500 }}>Save ₹{(MRP - Price)?.toLocaleString('en-IN')} ({discount}%)</div>}
+            {discount >= 5 && <div style={{ fontSize: 11, color: '#007600', fontWeight: 500 }}>{t('save_label')} ₹{(MRP - Price)?.toLocaleString('en-IN')} ({discount}%)</div>}
           </div>
 
           {!inStock ? (
-            <div style={{ fontSize: 12, color: '#B12704', fontWeight: 600 }}>Currently unavailable</div>
+            <div style={{ fontSize: 12, color: '#B12704', fontWeight: 600 }}>{t('currently_unavailable')}</div>
           ) : StockQuantity <= 5 ? (
-            <div style={{ fontSize: 12, color: '#B12704', fontWeight: 600 }}>Only {StockQuantity} left in stock</div>
+            <div style={{ fontSize: 12, color: '#B12704', fontWeight: 600 }}>{t('only_left', { n: StockQuantity })}</div>
           ) : null}
 
           {!compact && (
@@ -142,7 +144,7 @@ export default function ProductCard({ product, compact = false }) {
               onMouseEnter={e => { if (inStock) e.currentTarget.style.background='linear-gradient(to bottom,#f5d78e,#eeb933)'; }}
               onMouseLeave={e => { if (inStock) e.currentTarget.style.background='linear-gradient(to bottom,#f7dfa5,#f0c14b)'; }}
             >
-              {adding ? 'Adding...' : inStock ? 'Add to Cart' : 'Unavailable'}
+              {adding ? t('adding') : inStock ? t('add_to_cart') : t('unavailable')}
             </button>
           )}
         </div>
