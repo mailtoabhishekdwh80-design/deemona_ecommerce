@@ -6,9 +6,19 @@
 'use strict';
 const { query } = require('./sql');
 
-const norm = s => String(s ?? '').toLowerCase().replace(/[,\s]+/g, '');
+// Common abbreviations are the same word ("60 caps" = "60 capsules"); numbers are never touched.
+const UNIT_ALIASES = [
+  [/(?<![a-z])(?:caps|capsules?)(?![a-z])/g, 'cap'], [/(?<![a-z])(?:tabs|tablets?)(?![a-z])/g, 'tab'],
+  [/(?<![a-z])(?:pcs|pc|pieces?)(?![a-z])/g, 'pc'], [/(?<![a-z])(?:pk|packs?|packets?)(?![a-z])/g, 'pack'],
+  [/(?<![a-z])(?:gms?|grams?|grammes?)(?![a-z])/g, 'g'], [/(?<![a-z])(?:kgs?|kilograms?|kilos?)(?![a-z])/g, 'kg'],
+  [/(?<![a-z])(?:ltrs?|liters?|litres?|ltr)(?![a-z])/g, 'l'], [/(?<![a-z])(?:mls?|millilit(?:er|re)s?)(?![a-z])/g, 'ml'],
+  [/(?<![a-z])(?:mgs?|milligrams?)(?![a-z])/g, 'mg'], [/(?<![a-z])(?:sets?)(?![a-z])/g, 'set'], [/(?<![a-z])(?:cms?|centimet(?:er|re)s?)(?![a-z])/g, 'cm'],
+  [/(?<![a-z])(?:ins?|inch(?:es)?)(?![a-z])/g, 'inch'], [/(?<![a-z])(?:hrs?|hours?)(?![a-z])/g, 'hour'],
+];
+const alias = s => UNIT_ALIASES.reduce((t, [re, to]) => t.replace(re, to), String(s ?? '').toLowerCase());
+const norm = s => alias(s).replace(/[,\s]+/g, '');
 const nums = s => String(s).match(/\d+(?:\.\d+)?/g) || [];
-const words = s => (String(s).toLowerCase().match(/[a-z]{3,}/g) || []);
+const words = s => (alias(s).match(/[a-z]{3,}/g) || []);
 
 // Is this spec value written somewhere in the product's own text?
 function isGrounded(value, text) {
@@ -17,7 +27,7 @@ function isGrounded(value, text) {
   if (t.includes(v)) return true;
   const n = nums(value), w = words(value);
   if (!n.length && !w.length) return false;
-  const tl = String(text).toLowerCase();
+  const tl = alias(text);
   return n.every(x => t.includes(x)) && w.every(x => tl.includes(x));
 }
 
