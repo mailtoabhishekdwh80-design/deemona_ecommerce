@@ -12,6 +12,7 @@
 require('dotenv').config();
 const { query, isTrue, hasSpecs } = require('../services/sql');
 const { oneShot, aiConfigured } = require('../services/aiAssistant');
+const { hasStatus: hasStatusColumn } = require('../services/specTrust');
 
 const args = process.argv.slice(2);
 const flag = name => args.includes(`--${name}`);
@@ -87,6 +88,7 @@ async function extract(input) {
   const params = [];
   const where = [isTrue('p.isactive')];
   if (!REDO) where.push('p.specs IS NULL');
+  if (await hasStatusColumn()) where.push("COALESCE(p.specsstatus,'') <> 'verified'");   // never overwrite specs an admin verified
   if (CATEGORY) { params.push(CATEGORY); where.push(`c.categoryname = $${params.length}`); }
   const rows = await query(
     `SELECT p.productid, p.name, p.brand, p.description, c.categoryname
@@ -113,7 +115,8 @@ async function extract(input) {
           continue;
         }
         // Store {} too, so products with no stated specs aren't re-sent next run.
-        await query('UPDATE products SET specs = $1::jsonb WHERE productid = $2::int', [JSON.stringify(specs), r.productid]);
+        if (await hasStatusColumn()) await query("UPDATE products SET specs = $1::jsonb, specsstatus = CASE WHEN $1::jsonb = '{}'::jsonb THEN NULL ELSE 'ai' END WHERE productid = $2::int", [JSON.stringify(specs), r.productid]);
+        else await query('UPDATE products SET specs = $1::jsonb WHERE productid = $2::int', [JSON.stringify(specs), r.productid]);
         if (Object.keys(specs).length) saved++; else empty++;
       }
     } catch (e) {

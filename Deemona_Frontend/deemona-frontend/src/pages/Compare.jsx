@@ -73,7 +73,15 @@ export default function Compare() {
     { label: 'Category', render: p => p.categoryname || '—' },
     { label: 'Availability', render: p => Number(p.stockquantity) > 0
       ? <span style={{ color: '#007600' }}>In stock</span> : <span style={{ color: '#B12704' }}>Out of stock</span> },
-    ...data.specKeys.map(k => ({ label: k, render: p => p.specs?.[k] || '—' })),
+    { label: 'Spec accuracy', render: p => {
+      const t = p.trust || {};
+      const tone = { verified: ['#007600', '✓ Verified by Deemona'], stated: ['#565959', 'From the product listing'], check: ['#B12704', 'Some details not confirmed'] }[t.level];
+      return tone ? <span style={{ color: tone[0], fontSize: 12, fontWeight: 600 }}>{tone[1]}</span> : '—';
+    } },
+    ...data.specKeys.map(k => ({ label: k, render: p => {
+      const v = p.specs?.[k]; if (!v) return '—';
+      return p.trust?.ungrounded?.includes(k) ? <span title="Not confirmed. Please check with the seller or manufacturer.">{v} <em style={{ color: '#B12704', fontStyle: 'normal', fontSize: 11 }}>(unconfirmed)</em></span> : v;
+    } })),
     { label: 'Weight', render: p => p.weight ? `${p.weight} kg` : '—', optional: true },
     { label: 'Dimensions', render: p => p.dimensions || '—', optional: true },
   ].filter(r => !r.optional || products.some(p => r.label === 'Weight' ? p.weight : p.dimensions));

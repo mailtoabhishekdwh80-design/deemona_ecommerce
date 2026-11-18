@@ -7,6 +7,7 @@ const rateLimit = require('express-rate-limit');
 const { query, isTrue, hasSpecs } = require('../services/sql');
 const { oneShot, aiConfigured } = require('../services/aiAssistant');
 const { takeDailySlot } = require('../services/aiQuota');
+const { trustOf, hasStatus } = require('../services/specTrust');
 
 const parseIds = raw => [...new Set(
   (Array.isArray(raw) ? raw : String(raw || '').split(','))
@@ -18,7 +19,7 @@ async function loadProducts(ids) {
   const rows = await query(
     `SELECT p.productid, p.name, p.brand, p.price, p.mrp, p.averagerating, p.reviewscount,
             p.stockquantity, p.imageurls, p.description, p.weight, p.dimensions,
-            c.categoryname${(await hasSpecs()) ? ', p.specs' : ''}
+            c.categoryname${(await hasSpecs()) ? ', p.specs' : ''}${(await hasSpecs()) && (await hasStatus()) ? ', p.specsstatus' : ''}
      FROM products p LEFT JOIN categories c ON c.categoryid = p.categoryid
      WHERE p.productid = ANY($1::int[]) AND ${isTrue('p.isactive')}`,
     [ids]
@@ -27,7 +28,8 @@ async function loadProducts(ids) {
   return ids.map(id => rows.find(r => r.productid === id)).filter(Boolean).map(r => {
     let specs = r.specs || {};
     if (typeof specs === 'string') { try { specs = JSON.parse(specs); } catch { specs = {}; } }
-    return { ...r, specs: specs && typeof specs === 'object' ? specs : {} };
+    const full = { ...r, specs: specs && typeof specs === 'object' ? specs : {} };
+    return { ...full, trust: trustOf(full) };
   });
 }
 
@@ -62,11 +64,13 @@ router.post('/verdict', verdictLimit, async (req, res) => {
       price: Number(p.price), mrp: Number(p.mrp),
       rating: p.averagerating == null ? null : Number(p.averagerating), reviews: p.reviewscount,
       inStock: Number(p.stockquantity) > 0,
-      specs: p.specs, description: p.description ? String(p.description).slice(0, 600) : null,
+      specs: p.specs, specsVerified: p.trust.level === 'verified', unconfirmedSpecs: p.trust.ungrounded,
+      description: p.description ? String(p.description).slice(0, 600) : null,
     }));
     const text = await oneShot({
       system: `You compare products for Deemona, an Indian online store (prices in ₹).
 Use ONLY the facts given. Never invent specs, reviews or features; if a detail is missing, say so briefly.
+Specs listed under unconfirmedSpecs are not verified: do not base a recommendation on them, and say they should be checked.
 Write plain text, under 130 words: one line per product with its main strength, then "Best for…" lines
 (e.g. best value, best camera, best for students) and a one-line overall pick.
 Reply in ${String(req.body?.lang || 'English').slice(0, 20)}.
