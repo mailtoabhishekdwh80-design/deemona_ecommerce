@@ -143,8 +143,8 @@ router.get('/products/:id', [param('id').isInt()], validate, wrap(async (req,res
 }));
 
 router.get('/products/:id/reviews', [param('id').isInt()], validate, wrap(async (req,res) => {
-  const [rows] = await pool.execute(
-    `SELECT r.*,CONCAT(c.FirstName,' ',c.LastName) AS CustomerName
+  const [rows] = await pool.query(
+    `SELECT r.*, CONCAT(c.FirstName,' ',c.LastName) AS CustomerName
      FROM Reviews r LEFT JOIN Customers c ON c.CustomerID=r.CustomerID
      WHERE r.ProductID=? AND r.ModerationStatus='approved' ORDER BY r.ReviewDate DESC`, [toInt(req.params.id)]
   );

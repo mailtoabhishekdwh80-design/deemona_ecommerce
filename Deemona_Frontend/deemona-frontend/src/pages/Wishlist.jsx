@@ -5,6 +5,7 @@ import { Wishlist as WishlistAPI } from '../api/index.js';
 import { useCart } from '../context/CartContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
 import Spinner from '../components/Spinner.jsx';
+import { pid, pname, price } from '../lib/session.js';
 
 export default function Wishlist() {
   const { addItem } = useCart();
@@ -15,9 +16,10 @@ export default function Wishlist() {
   const load = () => WishlistAPI.get().then(d => setItems(d.data || [])).catch(() => []).finally(() => setLoading(false));
   useEffect(() => { load(); }, []);
 
+  const pid_ = x => pid(x);
   const handleRemove = async pid => {
     await WishlistAPI.remove(pid);
-    setItems(i => i.filter(x => x.ProductID !== pid));
+    setItems(i => i.filter(x => pid_(x) !== pid));
     toast('Removed from wishlist', 'info');
   };
 
@@ -45,17 +47,17 @@ export default function Wishlist() {
         ) : (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 20 }}>
             {items.map(item => (
-              <div key={item.WishlistID || item.ProductID} style={{ background: 'var(--white)', border: '1px solid var(--border)', borderRadius: 14, overflow: 'hidden', transition: 'box-shadow .2s' }}
+              <div key={item.wishlistid || item.WishlistID || pid(item)} style={{ background: 'var(--white)', border: '1px solid var(--border)', borderRadius: 14, overflow: 'hidden', transition: 'box-shadow .2s' }}
                 onMouseEnter={e => e.currentTarget.style.boxShadow='var(--sh2)'}
                 onMouseLeave={e => e.currentTarget.style.boxShadow='none'}
               >
-                <Link to={`/product/${item.ProductID}`} style={{ display: 'block', padding: '40px 20px', background: 'var(--cream)', textAlign: 'center', fontSize: 48 }}>[Box]</Link>
+                <Link to={`/product/${pid(item)}`} style={{ display: 'block', padding: '40px 20px', background: 'var(--cream)', textAlign: 'center', fontSize: 48 }}>[Box]</Link>
                 <div style={{ padding: '14px 16px' }}>
-                  <Link to={`/product/${item.ProductID}`} style={{ fontSize: 14, fontWeight: 600, color: 'var(--ink)', display: 'block', marginBottom: 6, lineHeight: 1.4 }}>{item.Name}</Link>
-                  <div style={{ fontSize: 16, fontWeight: 700, marginBottom: 12 }}>₹{item.Price?.toLocaleString('en-IN')}</div>
+                  <Link to={`/product/${pid(item)}`} style={{ fontSize: 14, fontWeight: 600, color: 'var(--ink)', display: 'block', marginBottom: 6, lineHeight: 1.4 }}>{pname(item)}</Link>
+                  <div style={{ fontSize: 16, fontWeight: 700, marginBottom: 12 }}>₹{price(item).toLocaleString('en-IN')}</div>
                   <div style={{ display: 'flex', gap: 8 }}>
-                    <button onClick={() => handleMoveToCart(item.ProductID)} className="btn btn-navy btn-sm" style={{ flex: 1, justifyContent: 'center' }}>Add to Cart</button>
-                    <button onClick={() => handleRemove(item.ProductID)} style={{ width: 34, height: 34, borderRadius: 8, background: 'var(--red-l)', color: 'var(--red)', border: 'none', cursor: 'pointer', fontSize: 16 }}>✕</button>
+                    <button onClick={() => handleMoveToCart(pid(item))} className="btn btn-navy btn-sm" style={{ flex: 1, justifyContent: 'center' }}>Add to Cart</button>
+                    <button onClick={() => handleRemove(pid(item))} style={{ width: 34, height: 34, borderRadius: 8, background: 'var(--red-l)', color: 'var(--red)', border: 'none', cursor: 'pointer', fontSize: 16 }}>✕</button>
                   </div>
                 </div>
               </div>

@@ -181,7 +181,8 @@ export default function Product() {
             </div>
 
             {/* Reviews list */}
-            {reviews.slice(0, 10).map(r => (
+            {reviews.slice(0, 10).map(r0 => { const r = { ReviewID: r0.reviewid ?? r0.ReviewID, CustomerName: r0.customername ?? r0.CustomerName ?? r0.FirstName, Rating: r0.rating ?? r0.Rating,
+                ReviewDate: r0.reviewdate ?? r0.ReviewDate ?? r0.createdat ?? r0.CreatedAt, Comment: r0.comment ?? r0.Comment ?? r0.body }; return (
               <div key={r.ReviewID} style={{ padding: '20px 0', borderBottom: '1px solid var(--border)' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
                   <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
@@ -195,7 +196,7 @@ export default function Product() {
                 </div>
                 <p style={{ fontSize: 14, color: 'var(--sub)', lineHeight: 1.6 }}>{r.Comment}</p>
               </div>
-            ))}
+            ); })}
 
             {/* Write review */}
             <div style={{ marginTop: 32, padding: 24, background: 'var(--cream)', borderRadius: 12 }}>

@@ -1,20 +1,27 @@
-// routes/inventory.js — Complete Inventory Management System for Deemona
-// Endpoints: Stock tracking, GRN, Purchase Orders, Suppliers, Adjustments, Reports
+// routes/inventory.js — Inventory management for Deemona (PostgreSQL).
+// Stock overview/alerts/valuation, per-product stock changes, suppliers, adjustment history, reports, reorder suggestions.
+// Rows are plain objects with lowercase keys; counts/sums of integers are cast to int so the JSON carries numbers.
+// NOTE: the Purchase Orders section (SECTION 4) is deliberately left exactly as it was — its tables do not match the
+// code and need their own audit. It is kept at the end of the stock routes, after '/:id', as before.
 'use strict';
 const router  = require('express').Router();
-const { body, param, query } = require('express-validator');
+const { body, param } = require('express-validator');
 const pool    = require('../config/db');
+const { query } = require('../services/sql');
 const {
   ok, fail, wrap, paginate, validate,
   authenticate, adminOnly, toInt
 } = require('../middleware');
 
+const one = async (sql, params) => (await query(sql, params))[0];
+const pagesOf = (total, limit) => Math.ceil(total / limit);
+const daysParam = (v, dflt) => Math.min(730, Math.max(1, parseInt(v, 10) || dflt));
+
 // ══════════════════════════════════════════════════════════════════════════════
 // SECTION 1 — STOCK OVERVIEW & ALERTS
 // ══════════════════════════════════════════════════════════════════════════════
 
-// GET /api/inventory
-// List all products with stock status, filterable by category, status, search
+// GET /api/inventory — products with stock status, filterable by category, status, search
 router.get('/', authenticate, adminOnly, wrap(async (req, res) => {
   const { page, limit, offset } = paginate(req.query);
   const { search, category, status, supplier, sort = 'stock_asc' } = req.query;
@@ -23,7 +30,7 @@ router.get('/', authenticate, adminOnly, wrap(async (req, res) => {
   const params = [];
 
   if (search) {
-    where.push('(p.Name LIKE ? OR p.SKU LIKE ? OR p.Brand LIKE ?)');
+    where.push('(p.Name ILIKE ? OR p.SKU ILIKE ? OR p.Brand ILIKE ?)');
     const q = `%${search}%`;
     params.push(q, q, q);
   }
@@ -39,26 +46,25 @@ router.get('/', authenticate, adminOnly, wrap(async (req, res) => {
     stock_desc:  'p.StockQuantity DESC',
     name:        'p.Name ASC',
     sku:         'p.SKU ASC',
-    value_desc:  '(p.StockQuantity * p.CostPrice) DESC',
+    value_desc:  '(p.StockQuantity * COALESCE(p.CostPrice,0)) DESC',
     updated:     'p.UpdatedAt DESC',
   };
   const orderBy = sortMap[sort] || 'p.StockQuantity ASC';
 
-  const [[countRow]] = await pool.execute(
-    `SELECT COUNT(*) AS total FROM Products p
-     LEFT JOIN Categories c ON c.CategoryID=p.CategoryID
-     WHERE ${where.join(' AND ')}`, params
-  );
+  const total = (await one(
+    `SELECT COUNT(*)::int AS total FROM Products p
+       LEFT JOIN Categories c ON c.CategoryID=p.CategoryID
+      WHERE ${where.join(' AND ')}`, params)).total;
 
-  const [rows] = await pool.execute(
+  const rows = await query(
     `SELECT
        p.ProductID, p.Name, p.SKU, p.Brand,
        c.CategoryName,
        s.Name AS SupplierName,
-       p.StockQuantity, p.ReorderLevel, p.ReservedQty,
+       p.StockQuantity, p.ReorderLevel, COALESCE(p.ReservedQty,0) AS ReservedQty,
        (p.StockQuantity - COALESCE(p.ReservedQty,0)) AS AvailableQty,
        p.CostPrice, p.Price,
-       (p.StockQuantity * p.CostPrice) AS StockValue,
+       (p.StockQuantity * COALESCE(p.CostPrice,0)) AS StockValue,
        p.Weight, p.UpdatedAt,
        CASE
          WHEN p.StockQuantity = 0                              THEN 'out_of_stock'
@@ -75,29 +81,24 @@ router.get('/', authenticate, adminOnly, wrap(async (req, res) => {
     params
   );
 
-  ok(res, {
-    inventory: rows,
-    pagination: { total: countRow.total, page, limit, pages: Math.ceil(countRow.total / limit) },
-  });
+  ok(res, { inventory: rows, pagination: { total, page, limit, pages: pagesOf(total, limit) } });
 }));
 
-// GET /api/inventory/summary
-// Dashboard summary: counts by status, total stock value, alerts
+// GET /api/inventory/summary — counts by status, total stock value, top-value products, recent adjustments
 router.get('/summary', authenticate, adminOnly, wrap(async (req, res) => {
-  const [[summary]] = await pool.execute(`
+  const summary = await one(`
     SELECT
-      COUNT(*)                                                   AS totalSKUs,
-      SUM(StockQuantity)                                         AS totalUnits,
-      SUM(StockQuantity * COALESCE(CostPrice,0))                   AS totalStockValue,
-      SUM(CASE WHEN StockQuantity = 0 THEN 1 ELSE 0 END)        AS outOfStock,
-      SUM(CASE WHEN StockQuantity > 0
-               AND StockQuantity <= ReorderLevel THEN 1 ELSE 0 END) AS lowStock,
-      SUM(CASE WHEN StockQuantity > ReorderLevel THEN 1 ELSE 0 END) AS inStock,
-      SUM(CASE WHEN StockQuantity > ReorderLevel*5 THEN 1 ELSE 0 END) AS overstock
+      COUNT(*)::int                                              AS totalSKUs,
+      COALESCE(SUM(StockQuantity),0)::int                        AS totalUnits,
+      COALESCE(SUM(StockQuantity * COALESCE(CostPrice,0)),0)     AS totalStockValue,
+      COUNT(*) FILTER (WHERE StockQuantity = 0)::int             AS outOfStock,
+      COUNT(*) FILTER (WHERE StockQuantity > 0 AND StockQuantity <= ReorderLevel)::int AS lowStock,
+      COUNT(*) FILTER (WHERE StockQuantity > ReorderLevel)::int  AS inStock,
+      COUNT(*) FILTER (WHERE StockQuantity > ReorderLevel*5)::int AS overstock
     FROM Products WHERE IsActive=true
   `);
 
-  const [topValue] = await pool.execute(`
+  const topValue = await query(`
     SELECT p.Name, p.SKU, p.StockQuantity,
            (p.StockQuantity * p.CostPrice) AS StockValue,
            c.CategoryName
@@ -107,7 +108,7 @@ router.get('/summary', authenticate, adminOnly, wrap(async (req, res) => {
     ORDER BY StockValue DESC LIMIT 5
   `);
 
-  const [recentAdjustments] = await pool.execute(`
+  const recentAdjustments = await query(`
     SELECT sa.*, p.Name AS ProductName, p.SKU
     FROM StockAdjustments sa
     JOIN Products p ON p.ProductID=sa.ProductID
@@ -117,43 +118,42 @@ router.get('/summary', authenticate, adminOnly, wrap(async (req, res) => {
   ok(res, { summary, topValue, recentAdjustments });
 }));
 
-// GET /api/inventory/alerts
-// Products that need immediate attention
-router.get('/alerts', authenticate, adminOnly, wrap(async (req, res) => {
-  const [rows] = await pool.execute(`
+// GET /api/inventory/alerts (also /alerts/all, which is what the admin client calls)
+const alertsHandler = wrap(async (req, res) => {
+  ok(res, await query(`
     SELECT
       p.ProductID, p.Name, p.SKU, p.Brand,
       c.CategoryName,
       s.Name AS SupplierName,
-      s.ContactEmail AS SupplierEmail,
+      s.Email AS SupplierEmail,
       p.StockQuantity, p.ReorderLevel,
       CASE
-        WHEN p.StockQuantity = 0          THEN 'out_of_stock'
+        WHEN p.StockQuantity = 0               THEN 'out_of_stock'
         WHEN p.StockQuantity <= p.ReorderLevel THEN 'low_stock'
       END AS AlertType,
       (p.ReorderLevel * 2 - p.StockQuantity) AS SuggestedOrderQty,
       p.CostPrice,
-      (p.ReorderLevel * 2 - p.StockQuantity) * p.CostPrice AS EstimatedCost
+      (p.ReorderLevel * 2 - p.StockQuantity) * COALESCE(p.CostPrice,0) AS EstimatedCost
     FROM Products p
     LEFT JOIN Categories c ON c.CategoryID=p.CategoryID
     LEFT JOIN Suppliers   s ON s.SupplierID=p.SupplierID
     WHERE p.IsActive=true AND p.StockQuantity <= p.ReorderLevel
     ORDER BY p.StockQuantity ASC
-  `);
-  ok(res, rows);
-}));
+  `));
+});
+router.get('/alerts', authenticate, adminOnly, alertsHandler);
+router.get('/alerts/all', authenticate, adminOnly, alertsHandler);
 
-// GET /api/inventory/valuation
-// Stock valuation report by category
+// GET /api/inventory/valuation — stock valuation by category
 router.get('/valuation', authenticate, adminOnly, wrap(async (req, res) => {
-  const [byCategory] = await pool.execute(`
+  const byCategory = await query(`
     SELECT
       c.CategoryName,
-      COUNT(p.ProductID)               AS ProductCount,
-      SUM(p.StockQuantity)             AS TotalUnits,
-      SUM(p.StockQuantity * p.CostPrice)  AS CostValue,
-      SUM(p.StockQuantity * p.Price)      AS RetailValue,
-      SUM(p.StockQuantity * (p.Price - p.CostPrice)) AS PotentialProfit
+      COUNT(p.ProductID)::int              AS ProductCount,
+      COALESCE(SUM(p.StockQuantity),0)::int AS TotalUnits,
+      COALESCE(SUM(p.StockQuantity * COALESCE(p.CostPrice,0)),0)  AS CostValue,
+      COALESCE(SUM(p.StockQuantity * p.Price),0)                  AS RetailValue,
+      COALESCE(SUM(p.StockQuantity * (p.Price - COALESCE(p.CostPrice,0))),0) AS PotentialProfit
     FROM Products p
     LEFT JOIN Categories c ON c.CategoryID=p.CategoryID
     WHERE p.IsActive=true
@@ -161,12 +161,12 @@ router.get('/valuation', authenticate, adminOnly, wrap(async (req, res) => {
     ORDER BY CostValue DESC
   `);
 
-  const [[totals]] = await pool.execute(`
+  const totals = await one(`
     SELECT
-      SUM(StockQuantity * CostPrice)  AS TotalCostValue,
-      SUM(StockQuantity * Price)      AS TotalRetailValue,
-      SUM(StockQuantity * (Price - CostPrice)) AS TotalPotentialProfit,
-      SUM(StockQuantity)              AS TotalUnits
+      COALESCE(SUM(StockQuantity * COALESCE(CostPrice,0)),0)  AS TotalCostValue,
+      COALESCE(SUM(StockQuantity * Price),0)                  AS TotalRetailValue,
+      COALESCE(SUM(StockQuantity * (Price - COALESCE(CostPrice,0))),0) AS TotalPotentialProfit,
+      COALESCE(SUM(StockQuantity),0)::int                     AS TotalUnits
     FROM Products WHERE IsActive=true
   `);
 
@@ -174,167 +174,81 @@ router.get('/valuation', authenticate, adminOnly, wrap(async (req, res) => {
 }));
 
 // ══════════════════════════════════════════════════════════════════════════════
-// SECTION 2 — INDIVIDUAL PRODUCT INVENTORY
+// SECTION 5 — STOCK ADJUSTMENTS HISTORY  (declared before '/:id' so it is not read as an id)
 // ══════════════════════════════════════════════════════════════════════════════
 
-// GET /api/inventory/:id
-// Full inventory detail for one product including adjustment history
-router.get('/:id', authenticate, adminOnly, [param('id').isInt()], validate,
-  wrap(async (req, res) => {
-    const id = toInt(req.params.id);
+// GET /api/inventory/adjustments
+router.get('/adjustments', authenticate, adminOnly, wrap(async (req, res) => {
+  const { page, limit, offset } = paginate(req.query);
+  const { productID, from, to } = req.query;
+  const where  = ['1=1'];
+  const params = [];
 
-    const [rows] = await pool.execute(`
-      SELECT p.*, c.CategoryName, s.Name AS SupplierName,
-             s.ContactEmail AS SupplierEmail, s.City AS SupplierCity,
-             (p.StockQuantity * p.CostPrice)  AS StockCostValue,
-             (p.StockQuantity * p.Price)      AS StockRetailValue,
-             (p.StockQuantity - COALESCE(p.ReservedQty,0)) AS AvailableQty,
-             CASE
-               WHEN p.StockQuantity = 0                    THEN 'out_of_stock'
-               WHEN p.StockQuantity <= p.ReorderLevel      THEN 'low_stock'
-               WHEN p.StockQuantity > p.ReorderLevel * 5   THEN 'overstock'
-               ELSE 'in_stock'
-             END AS StockStatus
-      FROM Products p
-      LEFT JOIN Categories c ON c.CategoryID=p.CategoryID
-      LEFT JOIN Suppliers   s ON s.SupplierID=p.SupplierID
-      WHERE p.ProductID=? AND p.IsActive=true
-    `, [id]);
+  if (productID) { where.push('sa.ProductID=?'); params.push(toInt(productID)); }
+  if (from)      { where.push('sa.AdjustedAt>=?'); params.push(from); }
+  if (to)        { where.push('sa.AdjustedAt<=?'); params.push(to + ' 23:59:59'); }
 
-    if (!rows.length) return fail(res, 'Product not found', 404);
+  const total = (await one(`SELECT COUNT(*)::int AS total FROM StockAdjustments sa WHERE ${where.join(' AND ')}`, params)).total;
 
-    const [history] = await pool.execute(`
-      SELECT sa.*, au.Email AS AdjustedByEmail
-      FROM StockAdjustments sa
-      LEFT JOIN AdminUsers au ON au.AdminID=sa.AdjustedBy
-      WHERE sa.ProductID=?
-      ORDER BY sa.AdjustedAt DESC LIMIT 50
-    `, [id]);
+  const rows = await query(`
+    SELECT sa.*, p.Name AS ProductName, p.SKU, c.CategoryName, au.Email AS AdjustedByEmail
+    FROM StockAdjustments sa
+    JOIN Products    p  ON p.ProductID  = sa.ProductID
+    LEFT JOIN Categories c  ON c.CategoryID  = p.CategoryID
+    LEFT JOIN AdminUsers au ON au.AdminID    = sa.AdjustedBy
+    WHERE ${where.join(' AND ')}
+    ORDER BY sa.AdjustedAt DESC
+    LIMIT ${Number(limit)} OFFSET ${Number(offset)}
+  `, params);
 
-    ok(res, { ...rows[0], adjustmentHistory: history });
-  })
-);
+  ok(res, { adjustments: rows, pagination: { total, page, limit, pages: pagesOf(total, limit) } });
+}));
 
-// PATCH /api/inventory/:id/stock
-// Adjust stock (add, remove, set, reserve, unreserve)
-router.patch('/:id/stock', authenticate, adminOnly,
-  [param('id').isInt(),
-   body('action').isIn(['add','remove','set','reserve','unreserve']),
-   body('quantity').isInt({ min: 0 }),
-   body('reason').optional().isString()],
-  validate,
-  wrap(async (req, res) => {
-    const id  = toInt(req.params.id);
-    const { action, quantity, reason, reference } = req.body;
-    const qty = parseInt(quantity);
+// GET /api/inventory/reorder-suggestions — based on the last 30 days of sales (declared before '/:id')
+router.get('/reorder-suggestions', authenticate, adminOnly, wrap(async (req, res) => {
+  const rows = await query(`
+    SELECT
+      p.ProductID, p.Name, p.SKU, p.Brand, c.CategoryName,
+      s.Name AS SupplierName, s.Email AS SupplierEmail, s.LeadTimeDays,
+      p.StockQuantity AS CurrentStock,
+      p.ReorderLevel,
+      COALESCE(SUM(oi.Quantity), 0)::int AS SoldLast30Days,
+      ROUND(COALESCE(SUM(oi.Quantity), 0) / 30.0, 2) AS DailyVelocity,
+      CASE
+        WHEN COALESCE(SUM(oi.Quantity), 0) = 0 THEN 999
+        ELSE ROUND(p.StockQuantity / GREATEST(COALESCE(SUM(oi.Quantity), 0)/30.0, 0.1), 0)
+      END AS DaysOfStockLeft,
+      GREATEST(
+        p.ReorderLevel * 2 - p.StockQuantity,
+        ROUND(COALESCE(SUM(oi.Quantity), 0) / 30.0 * COALESCE(s.LeadTimeDays, 7) * 1.5, 0)
+      ) AS SuggestedOrderQty,
+      p.CostPrice,
+      GREATEST(
+        p.ReorderLevel * 2 - p.StockQuantity,
+        ROUND(COALESCE(SUM(oi.Quantity), 0) / 30.0 * COALESCE(s.LeadTimeDays, 7) * 1.5, 0)
+      ) * COALESCE(p.CostPrice,0) AS EstimatedCost
+    FROM Products p
+    LEFT JOIN Categories c  ON c.CategoryID = p.CategoryID
+    LEFT JOIN Suppliers   s  ON s.SupplierID  = p.SupplierID
+    LEFT JOIN OrderItems  oi ON oi.ProductID  = p.ProductID
+      AND oi.CreatedAt >= NOW() - INTERVAL '30 days'
+    WHERE p.IsActive=true AND p.StockQuantity <= p.ReorderLevel * 1.5
+    GROUP BY p.ProductID, c.CategoryName, s.Name, s.Email, s.LeadTimeDays
+    ORDER BY DaysOfStockLeft ASC
+    LIMIT 50
+  `);
 
-    const [old] = await pool.execute(
-      'SELECT StockQuantity, ReservedQty, Name FROM Products WHERE ProductID=? AND IsActive=true', [id]
-    );
-    if (!old.length) return fail(res, 'Product not found', 404);
-
-    const { StockQuantity: oldStock, ReservedQty: oldReserved } = old[0];
-
-    let newStock    = oldStock;
-    let newReserved = oldReserved || 0;
-    let adjustmentType = action;
-
-    switch (action) {
-      case 'add':       newStock    = oldStock + qty;    break;
-      case 'remove':    newStock    = oldStock - qty;    break;
-      case 'set':       newStock    = qty;               break;
-      case 'reserve':   newReserved = newReserved + qty; break;
-      case 'unreserve': newReserved = Math.max(0, newReserved - qty); break;
-    }
-
-    if (newStock < 0) return fail(res, 'Stock cannot go below 0', 400);
-    if (newReserved > newStock) return fail(res, 'Reserved qty cannot exceed stock', 400);
-
-    await pool.execute(
-      'UPDATE Products SET StockQuantity=?, ReservedQty=?, UpdatedAt=NOW() WHERE ProductID=?',
-      [newStock, newReserved, id]
-    );
-
-    if (['add','remove','set'].includes(action)) {
-      await pool.execute(
-        `INSERT INTO StockAdjustments
-           (ProductID, OldQuantity, NewQuantity, Reason, Reference, AdjustedBy)
-         VALUES (?,?,?,?,?,?)`,
-        [id, oldStock, newStock, reason || action, reference || null, req.user.id]
-      );
-    }
-
-    ok(res, {
-      productID:    id,
-      productName:  old[0].Name,
-      oldStock,     newStock,
-      oldReserved,  newReserved,
-      available:    newStock - newReserved,
-      action, qty,
-      message: 'Stock updated successfully',
-    });
-  })
-);
-
-// POST /api/inventory/bulk-adjust
-// Adjust stock for multiple products at once (e.g., after stock take)
-router.post('/bulk-adjust', authenticate, adminOnly,
-  [body('adjustments').isArray({ min: 1 })],
-  validate,
-  wrap(async (req, res) => {
-    const { adjustments, reason = 'Bulk stock adjustment' } = req.body;
-    const conn = await pool.getConnection();
-    const results = { success: [], failed: [] };
-
-    try {
-      await conn.beginTransaction();
-
-      for (const adj of adjustments) {
-        const { productID, newQuantity, reason: itemReason } = adj;
-        const id  = toInt(productID);
-        const qty = parseInt(newQuantity);
-
-        if (isNaN(qty) || qty < 0) {
-          results.failed.push({ productID, error: 'Invalid quantity' });
-          continue;
-        }
-
-        const [[old]] = await conn.execute(
-          'SELECT StockQuantity, Name FROM Products WHERE ProductID=? AND IsActive=true', [id]
-        );
-        if (!old) { results.failed.push({ productID, error: 'Not found' }); continue; }
-
-        await conn.execute(
-          'UPDATE Products SET StockQuantity=?, UpdatedAt=NOW() WHERE ProductID=?', [qty, id]
-        );
-        await conn.execute(
-          `INSERT INTO StockAdjustments (ProductID,OldQuantity,NewQuantity,Reason,AdjustedBy)
-           VALUES (?,?,?,?,?)`,
-          [id, old.StockQuantity, qty, itemReason || reason, req.user.id]
-        );
-
-        results.success.push({ productID, productName: old.Name, oldQty: old.StockQuantity, newQty: qty });
-      }
-
-      await conn.commit();
-      ok(res, { ...results, total: adjustments.length, successCount: results.success.length, failedCount: results.failed.length });
-    } catch (e) {
-      await conn.rollback();
-      throw e;
-    } finally {
-      conn.release();
-    }
-  })
-);
+  ok(res, { suggestions: rows, generatedAt: new Date() });
+}));
 
 // ══════════════════════════════════════════════════════════════════════════════
-// SECTION 3 — SUPPLIERS
+// SECTION 3 — SUPPLIERS (declared before '/:id' routes for clarity)
 // ══════════════════════════════════════════════════════════════════════════════
 
 // GET /api/inventory/suppliers/all
 router.get('/suppliers/all', authenticate, adminOnly, wrap(async (req, res) => {
   const { search } = req.query;
-  const where  = ['s.isactive=true'];
+  const where  = ['COALESCE(s.isactive,true)=true'];
   const params = [];
 
   if (search) {
@@ -343,31 +257,28 @@ router.get('/suppliers/all', authenticate, adminOnly, wrap(async (req, res) => {
     params.push(q, q, q);
   }
 
-  const [rows] = await pool.execute(`
+  ok(res, await query(`
     SELECT s.supplierid, s.name, s.email, s.phone, s.city, s.country,
-           COUNT(p.productid) AS productcount,
-           SUM(p.stockquantity) AS totalstock,
-           SUM(p.stockquantity * p.costprice) AS totalstockvalue
+           COUNT(p.productid)::int AS productcount,
+           COALESCE(SUM(p.stockquantity),0)::int AS totalstock,
+           COALESCE(SUM(p.stockquantity * p.costprice),0) AS totalstockvalue
     FROM suppliers s
     LEFT JOIN products p ON p.supplierid=s.supplierid AND p.isactive=true
     WHERE ${where.join(' AND ')}
     GROUP BY s.supplierid, s.name, s.email, s.phone, s.city, s.country
     ORDER BY s.name
-  `, params);
-
-  const actualRows = Array.isArray(rows[0]) ? rows[0] : rows;
-  ok(res, actualRows);
+  `, params));
 }));
 
 // GET /api/inventory/suppliers/:id
 router.get('/suppliers/:id', authenticate, adminOnly, [param('id').isInt()], validate,
   wrap(async (req, res) => {
-    const [[supplier]] = await pool.execute(
-      'SELECT supplierid, name AS companyname, email AS contactemail, city, phone, country, isactive, createdat FROM suppliers WHERE supplierid=? AND isactive=true', [toInt(req.params.id)]
+    const supplier = await one(
+      'SELECT supplierid, name AS companyname, email AS contactemail, city, phone, country, isactive, createdat FROM suppliers WHERE supplierid=? AND COALESCE(isactive,true)=true', [toInt(req.params.id)]
     );
     if (!supplier) return fail(res, 'Supplier not found', 404);
 
-    const [products] = await pool.execute(`
+    const products = await query(`
       SELECT ProductID, Name, SKU, StockQuantity, ReorderLevel, CostPrice, Price
       FROM Products WHERE SupplierID=? AND IsActive=true ORDER BY Name
     `, [toInt(req.params.id)]);
@@ -381,53 +292,286 @@ router.post('/suppliers', authenticate, adminOnly,
   [body('companyName').notEmpty().trim()],
   validate,
   wrap(async (req, res) => {
-    const {
-      companyName, contactName, contactEmail, contactPhone,
-      address, city, state, country = 'India',
-      gstNumber, paymentTerms, leadTimeDays, notes,
-    } = req.body;
+    const { companyName, contactName, contactEmail, contactPhone, address, city, country = 'India', gstNumber, paymentTerms, leadTimeDays, notes } = req.body;
 
-    const [result] = await pool.execute(`
-      INSERT INTO suppliers
-        (name, email, phone, address, city, country, isactive)
-      VALUES (?,?,?,?,?,?,?)
-    `, [companyName, contactEmail||null, contactPhone||null, address||null, city||null, country, true]);
+    // name/email/phone/address/city/country are the base columns; the contact/GST/terms columns come from migration phase3.
+    const created = await one(`
+      INSERT INTO suppliers (name, companyname, contactname, email, phone, contactphone, address, city, country, gstnumber, paymentterms, leadtimedays, notes, isactive)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,true) RETURNING supplierid
+    `, [companyName, companyName, contactName||null, contactEmail||null, contactPhone||null, contactPhone||null, address||null, city||null, country,
+        gstNumber||null, paymentTerms||null, leadTimeDays ? parseInt(leadTimeDays, 10) : 7, notes||null]);
 
-    ok(res, { supplierID: result.insertId, message: 'Supplier created' }, 201);
+    ok(res, { supplierID: created.supplierid, message: 'Supplier created' }, 201);
   })
 );
 
 // PUT /api/inventory/suppliers/:id
 router.put('/suppliers/:id', authenticate, adminOnly, [param('id').isInt()], validate,
   wrap(async (req, res) => {
-    const {
-      companyName, contactName, contactEmail, contactPhone,
-      address, city, state, country, gstNumber,
-      paymentTerms, leadTimeDays, notes, isActive,
-    } = req.body;
+    const { companyName, contactName, contactEmail, contactPhone, address, city, country, gstNumber, paymentTerms, leadTimeDays, notes, isActive } = req.body;
 
-    await pool.execute(`
-      UPDATE Suppliers SET
-        CompanyName   = COALESCE(?,CompanyName),
-        ContactName   = COALESCE(?,ContactName),
-        ContactEmail  = COALESCE(?,ContactEmail),
-        ContactPhone  = COALESCE(?,ContactPhone),
-        Address       = COALESCE(?,Address),
-        City          = COALESCE(?,City),
-        State         = COALESCE(?,State),
-        Country       = COALESCE(?,Country),
-        GSTNumber     = COALESCE(?,GSTNumber),
-        PaymentTerms  = COALESCE(?,PaymentTerms),
-        LeadTimeDays  = COALESCE(?,LeadTimeDays),
-        Notes         = COALESCE(?,Notes),
-        IsActive      = COALESCE(?,IsActive)
-      WHERE SupplierID=?
-    `, [companyName||null, contactName||null, contactEmail||null, contactPhone||null,
-        address||null, city||null, state||null, country||null, gstNumber||null,
+    const upd = await query(`
+      UPDATE suppliers SET
+        name          = COALESCE(?,name),
+        companyname   = COALESCE(?,companyname),
+        contactname   = COALESCE(?,contactname),
+        email         = COALESCE(?,email),
+        phone         = COALESCE(?,phone),
+        contactphone  = COALESCE(?,contactphone),
+        address       = COALESCE(?,address),
+        city          = COALESCE(?,city),
+        country       = COALESCE(?,country),
+        gstnumber     = COALESCE(?,gstnumber),
+        paymentterms  = COALESCE(?,paymentterms),
+        leadtimedays  = COALESCE(?::int,leadtimedays),
+        notes         = COALESCE(?,notes),
+        isactive      = COALESCE(?::boolean,isactive)
+      WHERE supplierid=? RETURNING supplierid
+    `, [companyName||null, companyName||null, contactName||null, contactEmail||null, contactPhone||null, contactPhone||null,
+        address||null, city||null, country||null, gstNumber||null,
         paymentTerms||null, leadTimeDays||null, notes||null,
-        isActive!=null?isActive:null, toInt(req.params.id)]);
+        isActive!=null?Boolean(isActive):null, toInt(req.params.id)]);
+    if (!upd.length) return fail(res, 'Supplier not found', 404);
 
     ok(res, { message: 'Supplier updated' });
+  })
+);
+
+// ══════════════════════════════════════════════════════════════════════════════
+// SECTION 6 — INVENTORY REPORTS
+// ══════════════════════════════════════════════════════════════════════════════
+
+// GET /api/inventory/report/turnover — how fast products are selling
+router.get('/report/turnover', authenticate, adminOnly, wrap(async (req, res) => {
+  const days = daysParam(req.query.days, 30);
+
+  const rows = await query(`
+    SELECT
+      p.ProductID, p.Name, p.SKU, p.Brand, c.CategoryName,
+      p.StockQuantity AS CurrentStock,
+      COALESCE(SUM(oi.Quantity), 0)::int AS UnitsSold,
+      p.CostPrice,
+      COALESCE(SUM(oi.Quantity), 0) * COALESCE(p.CostPrice,0) AS COGS,
+      CASE
+        WHEN p.StockQuantity = 0 THEN NULL
+        ELSE ROUND(COALESCE(SUM(oi.Quantity), 0)::numeric / GREATEST(p.StockQuantity, 1), 2)
+      END AS TurnoverRatio,
+      CASE
+        WHEN COALESCE(SUM(oi.Quantity), 0) = 0 THEN NULL
+        ELSE ROUND(p.StockQuantity / (COALESCE(SUM(oi.Quantity), 0)::numeric / ?::int), 0)
+      END AS DaysOfStockRemaining
+    FROM Products p
+    LEFT JOIN Categories c  ON c.CategoryID = p.CategoryID
+    LEFT JOIN OrderItems  oi ON oi.ProductID = p.ProductID
+      AND oi.CreatedAt >= NOW() - (?::int*INTERVAL '1 day')
+    WHERE p.IsActive=true
+    GROUP BY p.ProductID, c.CategoryName
+    ORDER BY TurnoverRatio DESC NULLS LAST
+  `, [days, days]);
+
+  ok(res, { period: `${days} days`, rows });
+}));
+
+// GET /api/inventory/report/dead-stock — products with no sales in the period
+router.get('/report/dead-stock', authenticate, adminOnly, wrap(async (req, res) => {
+  const days = daysParam(req.query.days, 90);
+
+  const rows = await query(`
+    SELECT
+      p.ProductID, p.Name, p.SKU, p.Brand, c.CategoryName,
+      p.StockQuantity, p.ReorderLevel,
+      p.CostPrice, (p.StockQuantity * COALESCE(p.CostPrice,0)) AS TiedUpCapital,
+      p.CreatedAt AS AddedOn,
+      FLOOR(EXTRACT(EPOCH FROM (NOW() - p.UpdatedAt)) / 86400)::int AS DaysSinceUpdate
+    FROM Products p
+    LEFT JOIN Categories c ON c.CategoryID=p.CategoryID
+    WHERE p.IsActive=true AND p.StockQuantity > 0
+      AND p.ProductID NOT IN (
+        SELECT DISTINCT oi.ProductID FROM OrderItems oi
+        WHERE oi.CreatedAt >= NOW() - (?::int*INTERVAL '1 day')
+      )
+    ORDER BY TiedUpCapital DESC
+  `, [days]);
+
+  ok(res, { period: `${days} days`, deadStockItems: rows.length, rows });
+}));
+
+// GET /api/inventory/report/movement — stock in vs out per day
+router.get('/report/movement', authenticate, adminOnly, wrap(async (req, res) => {
+  const { from, to, productID } = req.query;
+  const dateFrom = from || new Date(Date.now() - 30*24*60*60*1000).toISOString().split('T')[0];
+  const dateTo   = to   || new Date().toISOString().split('T')[0];
+  const pid = productID ? toInt(productID) : null;
+
+  const inbound = await query(`
+    SELECT DATE(AdjustedAt) AS Date, SUM(NewQuantity-OldQuantity)::int AS UnitsIn
+    FROM StockAdjustments
+    WHERE AdjustedAt BETWEEN ? AND ? AND NewQuantity > OldQuantity ${pid ? 'AND ProductID=?' : ''}
+    GROUP BY DATE(AdjustedAt) ORDER BY Date
+  `, pid ? [dateFrom, dateTo + ' 23:59:59', pid] : [dateFrom, dateTo + ' 23:59:59']);
+
+  const outbound = await query(`
+    SELECT DATE(CreatedAt) AS Date, SUM(Quantity)::int AS UnitsOut
+    FROM OrderItems
+    WHERE CreatedAt BETWEEN ? AND ? ${pid ? 'AND ProductID=?' : ''}
+    GROUP BY DATE(CreatedAt) ORDER BY Date
+  `, pid ? [dateFrom, dateTo + ' 23:59:59', pid] : [dateFrom, dateTo + ' 23:59:59']);
+
+  ok(res, { dateFrom, dateTo, inbound, outbound });
+}));
+
+// ══════════════════════════════════════════════════════════════════════════════
+// SECTION 2 — INDIVIDUAL PRODUCT INVENTORY
+// ══════════════════════════════════════════════════════════════════════════════
+
+// POST /api/inventory/bulk-adjust — set stock for many products at once (e.g. after a stock take)
+router.post('/bulk-adjust', authenticate, adminOnly,
+  [body('adjustments').isArray({ min: 1 })],
+  validate,
+  wrap(async (req, res) => {
+    const { adjustments, reason = 'Bulk stock adjustment' } = req.body;
+    const conn = await pool.getConnection();
+    const c = conn.getClient();
+    const results = { success: [], failed: [] };
+
+    try {
+      await c.query('BEGIN');
+
+      for (const adj of adjustments) {
+        const { productID, newQuantity, reason: itemReason } = adj;
+        const id  = toInt(productID);
+        const qty = parseInt(newQuantity, 10);
+
+        if (!id || isNaN(qty) || qty < 0) {
+          results.failed.push({ productID, error: 'Invalid quantity' });
+          continue;
+        }
+
+        const old = (await c.query('SELECT StockQuantity, Name FROM Products WHERE ProductID=$1 AND IsActive=true FOR UPDATE', [id])).rows[0];
+        if (!old) { results.failed.push({ productID, error: 'Not found' }); continue; }
+
+        await c.query('UPDATE Products SET StockQuantity=$1, UpdatedAt=NOW() WHERE ProductID=$2', [qty, id]);
+        await c.query('INSERT INTO StockAdjustments (ProductID,OldQuantity,NewQuantity,Reason,AdjustedBy) VALUES ($1,$2,$3,$4,$5)',
+          [id, old.stockquantity, qty, itemReason || reason, req.user.id]);
+
+        results.success.push({ productID, productName: old.name, oldQty: old.stockquantity, newQty: qty });
+      }
+
+      await c.query('COMMIT');
+      ok(res, { ...results, total: adjustments.length, successCount: results.success.length, failedCount: results.failed.length });
+    } catch (e) {
+      try { await c.query('ROLLBACK'); } catch { /* connection gone */ }
+      throw e;
+    } finally {
+      conn.release();
+    }
+  })
+);
+
+// GET /api/inventory/:id — full inventory detail for one product including adjustment history
+router.get('/:id', authenticate, adminOnly, [param('id').isInt()], validate,
+  wrap(async (req, res) => {
+    const id = toInt(req.params.id);
+
+    const product = await one(`
+      SELECT p.*, c.CategoryName, s.Name AS SupplierName,
+             s.Email AS SupplierEmail, s.City AS SupplierCity,
+             (p.StockQuantity * COALESCE(p.CostPrice,0))  AS StockCostValue,
+             (p.StockQuantity * p.Price)                  AS StockRetailValue,
+             (p.StockQuantity - COALESCE(p.ReservedQty,0)) AS AvailableQty,
+             CASE
+               WHEN p.StockQuantity = 0                    THEN 'out_of_stock'
+               WHEN p.StockQuantity <= p.ReorderLevel      THEN 'low_stock'
+               WHEN p.StockQuantity > p.ReorderLevel * 5   THEN 'overstock'
+               ELSE 'in_stock'
+             END AS StockStatus
+      FROM Products p
+      LEFT JOIN Categories c ON c.CategoryID=p.CategoryID
+      LEFT JOIN Suppliers   s ON s.SupplierID=p.SupplierID
+      WHERE p.ProductID=? AND p.IsActive=true
+    `, [id]);
+    if (!product) return fail(res, 'Product not found', 404);
+
+    const history = await query(`
+      SELECT sa.*, au.Email AS AdjustedByEmail
+      FROM StockAdjustments sa
+      LEFT JOIN AdminUsers au ON au.AdminID=sa.AdjustedBy
+      WHERE sa.ProductID=?
+      ORDER BY sa.AdjustedAt DESC LIMIT 50
+    `, [id]);
+
+    ok(res, { ...product, adjustmentHistory: history });
+  })
+);
+
+// PATCH /api/inventory/:id/stock — add, remove, set, reserve, unreserve
+router.patch('/:id/stock', authenticate, adminOnly,
+  [param('id').isInt(),
+   body('action').isIn(['add','remove','set','reserve','unreserve']),
+   body('quantity').isInt({ min: 0 }),
+   body('reason').optional().isString()],
+  validate,
+  wrap(async (req, res) => {
+    const id  = toInt(req.params.id);
+    const { action, quantity, reason, reference } = req.body;
+    const qty = parseInt(quantity, 10);
+
+    const conn = await pool.getConnection();
+    const c = conn.getClient();
+    try {
+      await c.query('BEGIN');
+      // Lock the row: two admins changing stock at once must not overwrite each other.
+      const old = (await c.query('SELECT StockQuantity, ReservedQty, Name FROM Products WHERE ProductID=$1 AND IsActive=true FOR UPDATE', [id])).rows[0];
+      if (!old) { await c.query('ROLLBACK'); return fail(res, 'Product not found', 404); }
+
+      const oldStock    = Number(old.stockquantity);
+      const oldReserved = Number(old.reservedqty) || 0;
+      let newStock = oldStock, newReserved = oldReserved;
+
+      switch (action) {
+        case 'add':       newStock    = oldStock + qty;    break;
+        case 'remove':    newStock    = oldStock - qty;    break;
+        case 'set':       newStock    = qty;               break;
+        case 'reserve':   newReserved = newReserved + qty; break;
+        case 'unreserve': newReserved = Math.max(0, newReserved - qty); break;
+      }
+
+      if (newStock < 0) { await c.query('ROLLBACK'); return fail(res, 'Stock cannot go below 0', 400); }
+      if (newReserved > newStock) { await c.query('ROLLBACK'); return fail(res, 'Reserved qty cannot exceed stock', 400); }
+
+      await c.query('UPDATE Products SET StockQuantity=$1, ReservedQty=$2, UpdatedAt=NOW() WHERE ProductID=$3', [newStock, newReserved, id]);
+
+      if (['add','remove','set'].includes(action)) {
+        await c.query(
+          'INSERT INTO StockAdjustments (ProductID, OldQuantity, NewQuantity, Reason, Reference, AdjustedBy) VALUES ($1,$2,$3,$4,$5,$6)',
+          [id, oldStock, newStock, reason || action, reference || null, req.user.id]);
+      }
+      await c.query('COMMIT');
+
+      ok(res, {
+        productID: id, productName: old.name,
+        oldStock, newStock, oldReserved, newReserved,
+        available: newStock - newReserved,
+        action, qty,
+        message: 'Stock updated successfully',
+      });
+    } catch (e) {
+      try { await c.query('ROLLBACK'); } catch { /* connection gone */ }
+      throw e;
+    } finally {
+      conn.release();
+    }
+  })
+);
+
+// PATCH /api/inventory/:id/reorder-level — update the reorder point
+router.patch('/:id/reorder-level', authenticate, adminOnly,
+  [param('id').isInt(), body('reorderLevel').isInt({ min: 0 })],
+  validate,
+  wrap(async (req, res) => {
+    const upd = await query('UPDATE Products SET ReorderLevel=?, UpdatedAt=NOW() WHERE ProductID=? RETURNING ProductID', [parseInt(req.body.reorderLevel, 10), toInt(req.params.id)]);
+    if (!upd.length) return fail(res, 'Product not found', 404);
+    ok(res, { message: 'Reorder level updated' });
   })
 );
 
@@ -633,187 +777,6 @@ router.patch('/purchase-orders/:id/cancel', authenticate, adminOnly,
     if (!po) return fail(res, 'Order not found or cannot be cancelled', 404);
     await pool.execute("UPDATE PurchaseOrders SET Status='cancelled' WHERE POID=?", [toInt(req.params.id)]);
     ok(res, { message: 'Purchase order cancelled' });
-  })
-);
-
-// ══════════════════════════════════════════════════════════════════════════════
-// SECTION 5 — STOCK ADJUSTMENTS HISTORY
-// ══════════════════════════════════════════════════════════════════════════════
-
-// GET /api/inventory/adjustments
-router.get('/adjustments', authenticate, adminOnly, wrap(async (req, res) => {
-  const { page, limit, offset } = paginate(req.query);
-  const { productID, from, to } = req.query;
-  const where  = ['1=1'];
-  const params = [];
-
-  if (productID) { where.push('sa.ProductID=?'); params.push(toInt(productID)); }
-  if (from)      { where.push('sa.AdjustedAt>=?'); params.push(from); }
-  if (to)        { where.push('sa.AdjustedAt<=?'); params.push(to + ' 23:59:59'); }
-
-  const [[countRow]] = await pool.execute(
-    `SELECT COUNT(*) AS total FROM StockAdjustments sa WHERE ${where.join(' AND ')}`, params
-  );
-
-  const [rows] = await pool.execute(`
-    SELECT sa.*, p.Name AS ProductName, p.SKU, c.CategoryName, au.Email AS AdjustedByEmail
-    FROM StockAdjustments sa
-    JOIN Products    p  ON p.ProductID  = sa.ProductID
-    LEFT JOIN Categories c  ON c.CategoryID  = p.CategoryID
-    LEFT JOIN AdminUsers au ON au.AdminID    = sa.AdjustedBy
-    WHERE ${where.join(' AND ')}
-    ORDER BY sa.AdjustedAt DESC
-    LIMIT ${Number(limit)} OFFSET ${Number(offset)}
-  `, params);
-
-  ok(res, {
-    adjustments: rows,
-    pagination: { total: countRow.total, page, limit, pages: Math.ceil(countRow.total / limit) },
-  });
-}));
-
-// ══════════════════════════════════════════════════════════════════════════════
-// SECTION 6 — INVENTORY REPORTS
-// ══════════════════════════════════════════════════════════════════════════════
-
-// GET /api/inventory/report/turnover
-// Stock turnover rate — how fast products are selling
-router.get('/report/turnover', authenticate, adminOnly, wrap(async (req, res) => {
-  const { days = 30 } = req.query;
-
-  const [rows] = await pool.execute(`
-    SELECT
-      p.ProductID, p.Name, p.SKU, p.Brand, c.CategoryName,
-      p.StockQuantity AS CurrentStock,
-      COALESCE(SUM(oi.Quantity), 0) AS UnitsSold,
-      p.CostPrice,
-      COALESCE(SUM(oi.Quantity), 0) * p.CostPrice AS COGS,
-      CASE
-        WHEN p.StockQuantity = 0 THEN NULL
-        ELSE ROUND(COALESCE(SUM(oi.Quantity), 0) / GREATEST(p.StockQuantity, 1), 2)
-      END AS TurnoverRatio,
-      CASE
-        WHEN COALESCE(SUM(oi.Quantity), 0) = 0 THEN NULL
-        ELSE ROUND(p.StockQuantity / (COALESCE(SUM(oi.Quantity), 0) / ?), 0)
-      END AS DaysOfStockRemaining
-    FROM Products p
-    LEFT JOIN Categories c  ON c.CategoryID = p.CategoryID
-    LEFT JOIN OrderItems  oi ON oi.ProductID = p.ProductID
-      AND oi.CreatedAt >= NOW() - (?*INTERVAL '1 day')
-    WHERE p.IsActive=true
-    GROUP BY p.ProductID
-    ORDER BY TurnoverRatio DESC
-  `, [parseInt(days), parseInt(days)]);
-
-  ok(res, { period: `${days} days`, rows });
-}));
-
-// GET /api/inventory/report/dead-stock
-// Products with no sales in given period
-router.get('/report/dead-stock', authenticate, adminOnly, wrap(async (req, res) => {
-  const { days = 90 } = req.query;
-
-  const [rows] = await pool.execute(`
-    SELECT
-      p.ProductID, p.Name, p.SKU, p.Brand, c.CategoryName,
-      p.StockQuantity, p.ReorderLevel,
-      p.CostPrice, (p.StockQuantity * p.CostPrice) AS TiedUpCapital,
-      p.CreatedAt AS AddedOn,
-      EXTRACT(DAY FROM (NOW() - p.UpdatedAt)) AS DaysSinceUpdate
-    FROM Products p
-    LEFT JOIN Categories c ON c.CategoryID=p.CategoryID
-    WHERE p.IsActive=true AND p.StockQuantity > 0
-      AND p.ProductID NOT IN (
-        SELECT DISTINCT oi.ProductID FROM OrderItems oi
-        WHERE oi.CreatedAt >= NOW() - (?*INTERVAL '1 day')
-      )
-    ORDER BY TiedUpCapital DESC
-  `, [parseInt(days)]);
-
-  ok(res, { period: `${days} days`, deadStockItems: rows.length, rows });
-}));
-
-// GET /api/inventory/report/movement
-// Stock movement report — in vs out
-router.get('/report/movement', authenticate, adminOnly, wrap(async (req, res) => {
-  const { from, to, productID } = req.query;
-  const dateFrom = from || new Date(Date.now() - 30*24*60*60*1000).toISOString().split('T')[0];
-  const dateTo   = to   || new Date().toISOString().split('T')[0];
-  const params   = [dateFrom, dateTo + ' 23:59:59'];
-  const prodFilter = productID ? 'AND sa.ProductID=?' : '';
-  if (productID) params.push(toInt(productID));
-
-  const [inbound] = await pool.execute(`
-    SELECT DATE(AdjustedAt) AS Date, SUM(NewQuantity-OldQuantity) AS UnitsIn
-    FROM StockAdjustments
-    WHERE AdjustedAt BETWEEN ? AND ? AND NewQuantity > OldQuantity ${prodFilter}
-    GROUP BY DATE(AdjustedAt) ORDER BY Date
-  `, params);
-
-  const [outbound] = await pool.execute(`
-    SELECT DATE(CreatedAt) AS Date, SUM(Quantity) AS UnitsOut
-    FROM OrderItems
-    WHERE CreatedAt BETWEEN ? AND ? ${productID ? 'AND ProductID=?' : ''}
-    GROUP BY DATE(CreatedAt) ORDER BY Date
-  `, params);
-
-  ok(res, { dateFrom, dateTo, inbound, outbound });
-}));
-
-// ══════════════════════════════════════════════════════════════════════════════
-// SECTION 7 — REORDER MANAGEMENT
-// ══════════════════════════════════════════════════════════════════════════════
-
-// GET /api/inventory/reorder-suggestions
-// AI-style reorder suggestions based on sales velocity
-router.get('/reorder-suggestions', authenticate, adminOnly, wrap(async (req, res) => {
-  const [rows] = await pool.execute(`
-    SELECT
-      p.ProductID, p.Name, p.SKU, p.Brand, c.CategoryName,
-      s.Name AS SupplierName, s.ContactEmail AS SupplierEmail, s.LeadTimeDays,
-      p.StockQuantity AS CurrentStock,
-      p.ReorderLevel,
-      COALESCE(SUM(oi.Quantity), 0) AS SoldLast30Days,
-      ROUND(COALESCE(SUM(oi.Quantity), 0) / 30, 2) AS DailyVelocity,
-      CASE
-        WHEN COALESCE(SUM(oi.Quantity), 0) = 0 THEN 999
-        ELSE ROUND(p.StockQuantity / GREATEST(COALESCE(SUM(oi.Quantity), 0)/30, 0.1), 0)
-      END AS DaysOfStockLeft,
-      GREATEST(
-        p.ReorderLevel * 2 - p.StockQuantity,
-        ROUND(COALESCE(SUM(oi.Quantity), 0) / 30 * COALESCE(s.LeadTimeDays, 7) * 1.5, 0)
-      ) AS SuggestedOrderQty,
-      p.CostPrice,
-      GREATEST(
-        p.ReorderLevel * 2 - p.StockQuantity,
-        ROUND(COALESCE(SUM(oi.Quantity), 0) / 30 * COALESCE(s.LeadTimeDays, 7) * 1.5, 0)
-      ) * p.CostPrice AS EstimatedCost
-    FROM Products p
-    LEFT JOIN Categories c  ON c.CategoryID = p.CategoryID
-    LEFT JOIN Suppliers   s  ON s.SupplierID  = p.SupplierID
-    LEFT JOIN OrderItems  oi ON oi.ProductID  = p.ProductID
-      AND oi.CreatedAt >= NOW() - INTERVAL '30 days'
-    WHERE p.IsActive=true AND p.StockQuantity <= p.ReorderLevel * 1.5
-    GROUP BY p.ProductID
-    ORDER BY DaysOfStockLeft ASC
-    LIMIT 50
-  `);
-
-  ok(res, { suggestions: rows, generatedAt: new Date() });
-}));
-
-// PATCH /api/inventory/:id/reorder-level
-// Update reorder point for a product
-router.patch('/:id/reorder-level', authenticate, adminOnly,
-  [param('id').isInt(), body('reorderLevel').isInt({ min: 0 })],
-  validate,
-  wrap(async (req, res) => {
-    const { reorderLevel } = req.body;
-    await pool.execute(
-      'UPDATE Products SET ReorderLevel=?, UpdatedAt=NOW() WHERE ProductID=?',
-      [parseInt(reorderLevel), toInt(req.params.id)]
-    );
-    ok(res, { message: 'Reorder level updated' });
   })
 );
 
