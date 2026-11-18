@@ -92,7 +92,9 @@ const ORDERS_CTE = `
            (SELECT SUM(s.carriercost) FROM shipping s WHERE s.orderid = o.orderid) AS shipcost,
            (SELECT COUNT(s.carriercost) FROM shipping s WHERE s.orderid = o.orderid) AS shipcost_entered,
            (SELECT COALESCE(SUM(rr.shippingrefunded), 0) FROM return_requests rr WHERE rr.orderid = o.orderid AND rr.status = 'refunded') AS shipref,
-           EXISTS (SELECT 1 FROM shipping s WHERE s.orderid = o.orderid AND s.shippingstatus IN ('shipped','out_for_delivery','delivered','returned')) AS wasshipped
+           -- the shipping row is not always updated when an admin changes the order status, so also go by status history and by a courier cost having been entered
+           (EXISTS (SELECT 1 FROM shipping s WHERE s.orderid = o.orderid AND (s.shippingstatus IN ('shipped','out_for_delivery','delivered','returned') OR s.carriercost IS NOT NULL))
+            OR EXISTS (SELECT 1 FROM orderstatushistory h WHERE h.orderid = o.orderid AND h.tostatus IN ('shipped','delivered'))) AS wasshipped
       FROM orders o
      WHERE ${LOCAL_DAY} BETWEEN $1::date AND $2::date
   )`;
