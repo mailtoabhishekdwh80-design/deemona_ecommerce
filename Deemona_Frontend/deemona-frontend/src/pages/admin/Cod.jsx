@@ -51,7 +51,7 @@ export default function AdminCod() {
         <Stat label="Delivered, cash not confirmed" value={`${sum.awaitingCollection.orders} · ${inr(sum.awaitingCollection.amount)}`} sub={sum.awaitingCollection.orders ? `oldest ${sum.awaitingCollection.oldestDays} days` : ''} />
         <Stat label="With couriers" value={`${sum.withCourier.orders} · ${inr(sum.withCourier.amount)}`} sub={sum.withCourier.overdueOrders ? `${sum.withCourier.overdueOrders} overdue (over ${sum.withCourier.overdueAfterDays} days)` : 'none overdue'} color={sum.withCourier.overdueOrders ? C.red : undefined} />
         <Stat label="Disputed" value={`${sum.disputed.orders} · ${inr(sum.disputed.amount)}`} color={sum.disputed.orders ? C.red : undefined} />
-        <Stat label="Paid to you" value={inr(sum.remitted.amount)} sub={`${sum.remitted.orders} orders`} color={C.green} />
+        <Stat label="Paid to you" value={inr(sum.remitted.amount)} sub={`${sum.remitted.orders} orders` + (sum.remitted.writtenOff > 0 ? ` · ${inr(sum.remitted.writtenOff)} written off` : '')} color={C.green} />
       </div>}
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 14 }}>
         {tabs.map(([k, l]) => <button key={k} onClick={() => setTab(k)} style={{ padding: '7px 14px', borderRadius: 100, fontSize: 12, fontWeight: 600, cursor: 'pointer', background: tab === k ? C.blue + '33' : 'transparent', color: tab === k ? C.blue : C.text, border: `1px solid ${tab === k ? C.blue : C.border}` }}>{l}</button>)}

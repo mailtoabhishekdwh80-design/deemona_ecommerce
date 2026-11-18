@@ -49,10 +49,15 @@ router.get('/admin/summary', authenticate, adminOnly, wrap(async (req, res) => {
        FROM cod_collections GROUP BY status`, [OVERDUE_DAYS]);
   const get = s => by.find(r => r.status === s) || { n: 0, amount: 0, oldestdays: 0, overdue: 0 };
   const c = get('collected');
+  // Cash that actually reached us (net of courier fees), and what was written off on resolved payouts.
+  const paid = await one(
+    `SELECT COALESCE(SUM(amountreceived),0) AS received, COALESCE(SUM(fee),0) AS fees,
+            COALESCE(SUM(-variance) FILTER (WHERE status='resolved' AND variance<0),0) AS shortfall
+       FROM cod_remittances`);
   ok(res, {
     awaitingCollection: { orders: awaiting.n, amount: money(awaiting.amount), oldestDays: awaiting.oldestdays },
     withCourier:        { orders: c.n, amount: money(c.amount), oldestDays: c.oldestdays, overdueOrders: c.overdue, overdueAfterDays: OVERDUE_DAYS },
-    remitted:           { orders: get('remitted').n, amount: money(get('remitted').amount) },
+    remitted:           { orders: get('remitted').n, amount: money(paid.received), collectedAmount: money(get('remitted').amount), fees: money(paid.fees), writtenOff: money(paid.shortfall) },
     disputed:           { orders: get('disputed').n, amount: money(get('disputed').amount) },
     notCollected:       { orders: get('not_collected').n },
     // Everything we are still owed in cash: not yet confirmed, or sitting with the courier, or in dispute.
