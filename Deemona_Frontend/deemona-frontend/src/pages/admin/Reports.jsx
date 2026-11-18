@@ -1,7 +1,7 @@
 // pages/admin/Reports.jsx — GMV, commission, shipping cost and contribution-margin reporting
 // Reads /api/finance/*. Figures are tracked separately (GMV · commission · shipping charged vs cost · discounts)
 // and combined into contribution margin; the definitions are shown on the page and come from the API.
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { financeApi as api } from '../../api/financeApi.js';
 
 // Palette: dark admin surface. Blue / orange / red are the validated dark categorical steps (contrast >= 3:1 on the card).
@@ -150,8 +150,11 @@ export default function Reports() {
     } catch (e) { setErr(e.message || 'Download failed'); } finally { setDl(false); }
   };
 
+  const tabsRef = useRef(null);
+  const goShipping = () => { setTab('shipping'); setTimeout(() => tabsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50); };
+
   const alerts = useMemo(() => !sum ? [] : [
-    sum.shipping.shipments_missing_cost > 0 && <Note key="s">{sum.shipping.shipments_missing_cost} shipped order{sum.shipping.shipments_missing_cost > 1 ? 's have' : ' has'} no courier cost entered, so shipping cost and margin are overstated. <a href="#ship" onClick={e => { e.preventDefault(); setTab('shipping'); }} style={{ color: C.blue }}>Enter them</a>.</Note>,
+    sum.shipping.shipments_missing_cost > 0 && <Note key="s">{sum.shipping.shipments_missing_cost} shipped order{sum.shipping.shipments_missing_cost > 1 ? 's have' : ' has'} no courier cost entered, so shipping cost and margin are overstated. <button type="button" onClick={goShipping} style={{ background: 'none', border: 0, padding: 0, font: 'inherit', color: C.blue, textDecoration: 'underline', cursor: 'pointer' }}>Enter them</button>.</Note>,
     sum.own_stock.items_missing_cost_price > 0 && <Note key="c">{sum.own_stock.items_missing_cost_price} own-stock item{sum.own_stock.items_missing_cost_price > 1 ? 's have' : ' has'} no cost price on the product, so its profit counts as 100% of the sale. Add the cost price in Products.</Note>,
     sum.commission.unrated_items > 0 && <Note key="u">{sum.commission.unrated_items} marketplace item{sum.commission.unrated_items > 1 ? 's have' : ' has'} no commission rule, so commission is counted as zero. Add a rule under Sellers → Commission.</Note>,
     sum.commission.estimated_not_yet_posted > 0 && <Note key="e" tone={C.blue}>{inr(sum.commission.estimated_not_yet_posted)} of the commission is an estimate from the current rules. It posts to the seller ledger after delivery and the payout hold.</Note>,
@@ -191,6 +194,7 @@ export default function Reports() {
           <Bars rows={daily} value={r => r.contribution_margin} title="Contribution margin per day (below the line = negative)" color={C.blue} />
         </Card>
 
+        <div ref={tabsRef} style={{ scrollMarginTop: 12 }} />
         <Card right={<div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {[['daily', 'By day'], ['seller', 'By seller'], ['category', 'By category'], ['shipping', 'Shipping costs']].map(([k, l]) => <Btn key={k} active={tab === k} onClick={() => setTab(k)}>{l}</Btn>)}
           {tab !== 'shipping' && <Btn disabled={dl} onClick={download}>{dl ? 'Preparing…' : '⬇ CSV'}</Btn>}</div>}>
