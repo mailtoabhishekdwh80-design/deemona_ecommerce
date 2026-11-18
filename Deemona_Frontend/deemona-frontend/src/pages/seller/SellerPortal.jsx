@@ -46,7 +46,7 @@ const Pill = ({ text, tone }) => {
 };
 const toneFor = s => ({ active: 'good', approved: 'good', paid: 'good', available: 'good', settled: 'good',
   pending: 'warn', under_review: 'warn', draft: 'neutral', submitted: 'warn', unrated: 'warn',
-  rejected: 'bad', suspended: 'bad', reversed: 'bad', cancelled: 'bad' }[s] || 'neutral');
+  rejected: 'bad', suspended: 'bad', reversed: 'bad', cancelled: 'bad', requested: 'warn', disputed: 'warn', rejected_final: 'bad', received: 'good', refunded: 'good' }[s] || 'neutral');
 const inr = n => '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 const fmtDate = d => d ? new Date(d).toLocaleDateString('en-IN') : '';
 const Table = ({ cols, rows, empty = 'Nothing here yet.' }) => rows?.length ? (
@@ -111,7 +111,7 @@ function Layout() {
       <nav style={{ display: 'flex', gap: 4, flexWrap: 'wrap', borderBottom: '1px solid var(--border)', marginBottom: 16 }}>
         <NavLink end to="/seller" style={link}>Dashboard</NavLink><NavLink to="/seller/kyc" style={link}>KYC</NavLink>
         <NavLink to="/seller/products" style={link}>Products</NavLink><NavLink to="/seller/orders" style={link}>Orders</NavLink>
-        <NavLink to="/seller/earnings" style={link}>Earnings</NavLink>
+        <NavLink to="/seller/returns" style={link}>Returns</NavLink><NavLink to="/seller/earnings" style={link}>Earnings</NavLink>
       </nav>
       <Outlet />
     </div>
@@ -239,6 +239,37 @@ function Orders() {
       { h: 'Order status', v: r => <Pill text={r.orderstatus} tone={toneFor(r.orderstatus)} /> }, { h: 'Date', v: r => fmtDate(r.orderdate) }]} empty="No orders yet." /></>);
 }
 
+const REASONS = { damaged: 'Arrived damaged', wrong_item: 'Wrong item', not_as_described: 'Not as described', not_received: 'Not received', changed_mind: 'Changed mind', other: 'Other' };
+
+function Returns() {
+  const [rows, setRows] = useState(null); const [err, setErr] = useState(''); const [text, setText] = useState({}); const [ok, setOk] = useState('');
+  const load = () => sellerApi.returns().then(setRows).catch(x => setErr(x.message));
+  useEffect(() => { load(); }, []);
+  const send = async id => {
+    setErr(''); setOk('');
+    try { await sellerApi.returnMessage(id, text[id].trim()); setText(t => ({ ...t, [id]: '' })); setOk('Comment sent.'); await load(); } catch (x) { setErr(x.message); }
+  };
+  if (!rows) return err ? <Msg err={err} /> : <p>Loading…</p>;
+  return (<>
+    <p style={{ fontSize: 13, color: 'var(--text3)', marginBottom: 8 }}>Returns on your items. Deemona reviews and decides; you can add a comment (for example, how the item was packed). Customer details are not shown.</p>
+    <Msg err={err} ok={ok} />
+    {!rows.length && <p style={{ color: 'var(--text3)' }}>No returns on your items.</p>}
+    {rows.map(r => (
+      <div key={r.returnid} className="card" style={{ padding: 14, marginBottom: 10 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+          <b>Return #{r.returnid} · Order #{r.orderid}</b><Pill text={r.status.replace('_', ' ')} tone={toneFor(r.status)} />
+        </div>
+        <div style={{ fontSize: 13, margin: '6px 0' }}>{REASONS[r.reason]} · {r.items.map(i => `${i.name} × ${i.quantity} (${inr(i.amount)})`).join(', ')}</div>
+        {r.description && <div style={{ fontSize: 13, color: 'var(--text3)', whiteSpace: 'pre-wrap' }}>“{r.description}”</div>}
+        {r.events.filter(e => e.message).map((e, i) => <div key={i} style={{ fontSize: 12, marginTop: 6 }}><b>{e.actortype}</b> · {fmtDate(e.createdat)}: <span style={{ whiteSpace: 'pre-wrap' }}>{e.message}</span></div>)}
+        <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+          <input className="input" style={{ flex: 1 }} placeholder="Add a comment" maxLength={2000} value={text[r.returnid] || ''} onChange={e => setText(t => ({ ...t, [r.returnid]: e.target.value }))} />
+          <button className="btn btn-outline btn-sm" disabled={!(text[r.returnid] || '').trim()} onClick={() => send(r.returnid)}>Send</button>
+        </div>
+      </div>))}
+  </>);
+}
+
 function Earnings() {
   const [ledger, setL] = useState(null); const [st, setSt] = useState([]); const [err, setErr] = useState('');
   useEffect(() => { Promise.all([sellerApi.ledger(), sellerApi.settlements()]).then(([l, s]) => { setL(l); setSt(s); }).catch(x => setErr(x.message)); }, []);
@@ -264,6 +295,7 @@ export default function SellerPortal() {
           <Route path="kyc" element={<Kyc />} />
           <Route path="products" element={<Products />} />
           <Route path="orders" element={<Orders />} />
+          <Route path="returns" element={<Returns />} />
           <Route path="earnings" element={<Earnings />} />
         </Route>
       </Routes>

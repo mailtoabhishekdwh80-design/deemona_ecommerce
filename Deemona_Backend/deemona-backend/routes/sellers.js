@@ -203,6 +203,30 @@ router.get('/me/orders', authenticateSeller, wrap(async (req, res) => {
      WHERE p.sellerid=$1 ORDER BY o.orderdate DESC LIMIT $2 OFFSET $3`, [req.seller.sellerid, limit, offset]));
 }));
 
+// Returns on this seller's own items. No customer name, address or contact details are exposed.
+router.get('/me/returns', authenticateSeller, wrap(async (req, res) => {
+  const rows = await query(
+    `SELECT rr.returnid, rr.orderid, rr.reason, rr.description, rr.status, rr.decisionnote, rr.createdat, rr.updatedat,
+            (SELECT COALESCE(json_agg(json_build_object('name', p.name, 'quantity', ri.quantity, 'amount', ri.itemamount)), '[]'::json)
+               FROM return_items ri JOIN products p ON p.productid=ri.productid WHERE ri.returnid=rr.returnid AND p.sellerid=$1) AS items
+     FROM return_requests rr
+     WHERE EXISTS (SELECT 1 FROM return_items ri JOIN products p ON p.productid=ri.productid WHERE ri.returnid=rr.returnid AND p.sellerid=$1)
+     ORDER BY rr.createdat DESC LIMIT 100`, [req.seller.sellerid]);
+  const ids = rows.map(r => r.returnid);
+  const events = ids.length ? await query(
+    `SELECT returnid, actortype, kind, status, message, createdat FROM return_events WHERE returnid = ANY($1::int[]) ORDER BY createdat, eventid`, [ids]) : [];
+  ok(res, rows.map(r => ({ ...r, events: events.filter(e => e.returnid === r.returnid) })));
+}));
+
+router.post('/me/returns/:id/messages', authenticateSeller, [param('id').isInt(), body('message').trim().isLength({ min: 1, max: 2000 })], validate, wrap(async (req, res) => {
+  const id = toInt(req.params.id);
+  const mine = await one(
+    `SELECT 1 AS x FROM return_items ri JOIN products p ON p.productid=ri.productid WHERE ri.returnid=$1 AND p.sellerid=$2 LIMIT 1`, [id, req.seller.sellerid]);
+  if (!mine) return fail(res, 'Return request not found', 404);
+  await query(`INSERT INTO return_events(returnid,actortype,actorid,kind,message) VALUES($1,'seller',$2,'message',$3)`, [id, req.seller.sellerid, req.body.message]);
+  ok(res, { message: 'Sent' }, 201);
+}));
+
 router.get('/me/ledger', authenticateSeller, wrap(async (req, res) => {
   const { limit, offset } = paginate(req.query);
   ok(res, await query('SELECT * FROM seller_ledger WHERE sellerid=$1 ORDER BY createdat DESC LIMIT $2 OFFSET $3', [req.seller.sellerid, limit, offset]));

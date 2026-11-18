@@ -104,6 +104,7 @@ app.use('/api/compare', require('./routes/compare'));
 app.use('/api/admin',   require('./routes/adminMigrate'));
 app.use('/api/sellers', require('./routes/sellers'));   // feature-flagged: FEATURE_SELLERS=true
 app.use('/api/finance', require('./routes/finance'));   // admin/super_admin GMV, commission, shipping, margin reports
+app.use('/api/returns', require('./routes/returns'));   // returns, refunds and disputes (customer + admin)
 
 // 404
 app.use('/api/*', (req, res) => {

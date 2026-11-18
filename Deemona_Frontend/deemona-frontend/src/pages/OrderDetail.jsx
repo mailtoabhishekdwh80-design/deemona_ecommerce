@@ -3,6 +3,7 @@ import { useParams, useNavigate, Link } from 'react-router-dom';
 import { Orders as OrdersAPI } from '../api/index.js';
 import { useToast } from '../context/ToastContext.jsx';
 import Spinner from '../components/Spinner.jsx';
+import ReturnsPanel from '../components/ReturnsPanel.jsx';
 
 export default function OrderDetail() {
   const { id } = useParams();
@@ -11,6 +12,7 @@ export default function OrderDetail() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [cancelling, setCancel] = useState(false);
+  const [returnOpen, setReturnOpen] = useState(false);
 
   useEffect(() => {
     OrdersAPI.get(id)
@@ -228,6 +230,8 @@ export default function OrderDetail() {
               })}
             </div>
 
+            <ReturnsPanel orderId={order.orderid || id} open={returnOpen} onOpenChange={setReturnOpen} />
+
             {/* Shipping Address */}
             {Object.keys(addr).length > 0 && (
               <div style={C.box}>
@@ -330,9 +334,10 @@ export default function OrderDetail() {
                   {cancelling ? 'Cancelling…' : '✕ Cancel Order'}
                 </button>
               )}
-              {currentStatus === 'delivered' && (
-                <button style={{ width: '100%', padding: '9px', borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: 'pointer', background: '#fff', border: '1px solid #D5D9D9', color: '#0F1111', marginBottom: 8 }}>
-                  ↩ Return or Replace Items
+              {['delivered', 'shipped'].includes(currentStatus) && (
+                <button onClick={() => { setReturnOpen(true); setTimeout(() => document.getElementById('returns-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50); }}
+                  style={{ width: '100%', padding: '9px', borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: 'pointer', background: '#fff', border: '1px solid #D5D9D9', color: '#0F1111', marginBottom: 8 }}>
+                  {currentStatus === 'shipped' ? '↩ Report not received' : '↩ Return Items'}
                 </button>
               )}
               {shipping.trackingnumber && (

@@ -58,6 +58,8 @@ export const sellerApi = {
   ledger:    ()   => s.get('/me/ledger', { params: { limit: 100 } }),
   settlements: () => s.get('/me/settlements'),
   dashboard: ()   => s.get('/me/dashboard'),
+  returns:   ()   => s.get('/me/returns'),
+  returnMessage: (id, message) => s.post(`/me/returns/${id}/messages`, { message }),
 };
 
 export const adminSellerApi = {
