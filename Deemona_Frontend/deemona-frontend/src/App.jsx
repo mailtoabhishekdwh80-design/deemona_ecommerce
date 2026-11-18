@@ -1,5 +1,5 @@
 import React, { Suspense, lazy } from 'react';
-import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation, useParams } from 'react-router-dom';
 import Navbar    from './components/Navbar.jsx';
 import Footer    from './components/Footer.jsx';
 import Spinner   from './components/Spinner.jsx';
@@ -13,7 +13,6 @@ import { useAuth } from './context/AuthContext.jsx';
 const Home        = lazy(() => import('./pages/Home.jsx'));
 const Shop        = lazy(() => import('./pages/Shop.jsx'));
 const Product     = lazy(() => import('./pages/Product.jsx'));
-const ProductDetail = lazy(() => import('./pages/ProductDetail.jsx'));
 const Cart        = lazy(() => import('./pages/Cart.jsx'));
 const Checkout    = lazy(() => import('./pages/Checkout.jsx'));
 const Auth        = lazy(() => import('./pages/Auth.jsx'));
@@ -66,6 +65,9 @@ function RedirectIfAuthed({ children }) {
 // No footer on admin pages
 const NO_FOOTER = ['/admin'];
 
+// Old link format /products/:id → the product page
+const ToProduct = () => { const { id } = useParams(); return <Navigate to={`/product/${id}`} replace />; };
+
 export default function App() {
   const { pathname } = useLocation();
   const hideFooter = NO_FOOTER.some(p => pathname.startsWith(p));
@@ -83,7 +85,7 @@ export default function App() {
             <Route path="/shop"         element={<Shop />} />
             <Route path="/shop/:category" element={<Shop />} />
             <Route path="/product/:id"  element={<Product />} />
-            <Route path="/products/:id"  element={<ProductDetail />} />
+            <Route path="/products/:id"  element={<ToProduct />} />
             <Route path="/search"       element={<Shop />} />
             <Route path="/compare"      element={<Compare />} />
 

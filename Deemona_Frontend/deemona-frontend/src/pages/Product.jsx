@@ -9,19 +9,59 @@ import ProductCard from '../components/ProductCard.jsx';
 import Spinner from '../components/Spinner.jsx';
 
 export default function Product() {
-  const {
-      Name: nameFromAPI, Description, Price, MRP, Brand, CategoryName,
-      AverageRating, ReviewsCount, StockQuantity, Tags,
-      Weight, Dimensions, SKU, related = [],
-    } = product;
-    const Name = nameFromAPI || product.name || product.productname;
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const { isAuthed } = useAuth();
+  const { addItem } = useCart();
+  const { add: toast } = useToast();
+
+  const [product, setProduct]   = useState(null);
+  const [reviews, setReviews]   = useState([]);
+  const [loading, setLoading]   = useState(true);
+  const [imgIdx, setImgIdx]     = useState(0);
+  const [qty, setQty]           = useState(1);
+  const [tab, setTab]           = useState('desc');
+  const [adding, setAdding]     = useState(false);
+  const [submitting, setSub]    = useState(false);
+  const [newRev, setNewRev]     = useState({ Rating: 5, Comment: '' });
+
+  useEffect(() => {
+    let off = false;
+    setLoading(true); setProduct(null); setImgIdx(0); setQty(1); setTab('desc');
+    window.scrollTo?.(0, 0);
+    Products.get(id)
+      .then(r => { if (!off) setProduct(r?.data ?? null); })
+      .catch(() => { if (!off) setProduct(null); })
+      .finally(() => { if (!off) setLoading(false); });
+    Products.reviews(id)
+      .then(r => { if (!off) { const d = r?.data ?? []; setReviews(Array.isArray(d) ? d : []); } })
+      .catch(() => { if (!off) setReviews([]); });
+    return () => { off = true; };
+  }, [id]);
+
+  if (loading) return <div className="container" style={{ padding: '80px 24px', display: 'flex', justifyContent: 'center' }}><Spinner /></div>;
+  if (!product) return (
+    <div className="container" style={{ padding: '80px 24px', textAlign: 'center' }}>
+      <h2 style={{ marginBottom: 12 }}>Product not found</h2>
+      <p style={{ color: 'var(--muted)', marginBottom: 20 }}>This product may have been removed or is no longer available.</p>
+      <button className="btn btn-navy" onClick={() => navigate('/shop')}>Continue shopping</button>
+    </div>
+  );
+
+  // The API returns lowercase column names; read either spelling.
+  const g = k => product[k] ?? product[k.toLowerCase()];
+  const Name = g('Name'), Description = g('Description'), Price = g('Price'), MRP = g('MRP'), Brand = g('Brand'),
+        CategoryName = g('CategoryName'), AverageRating = g('AverageRating'), ReviewsCount = g('ReviewsCount'),
+        StockQuantity = Number(g('StockQuantity')) || 0, Weight = g('Weight'), SKU = g('SKU'), related = g('related') || [];
+  const rawTags = g('Tags');
+  const tagList = (Array.isArray(rawTags) ? rawTags : String(rawTags || '').replace(/^\[|\]$/g, '').split(','))
+    .map(t => String(t).trim().replace(/^"|"$/g, '')).filter(Boolean);
 
   const images = (() => {
-    try { const raw = product.ImageURLs; const a = Array.isArray(raw) ? raw : JSON.parse(raw || '[]'); return Array.isArray(a) && a.length ? a : [null]; } catch(e) { return [null]; }
+    try { const raw = g('ImageURLs'); const a = Array.isArray(raw) ? raw : JSON.parse(raw || '[]'); return Array.isArray(a) && a.length ? a : [null]; } catch(e) { return [null]; }
   })();
   const discount = MRP > Price ? Math.round((MRP - Price) / MRP * 100) : 0;
   const inStock  = StockQuantity > 0;
-  const tagList  = Tags ? Tags.split(',').map(t => t.trim()).filter(Boolean) : [];
 
   const handleAdd = async () => {
     if (!isAuthed) { navigate('/auth'); return; }
@@ -230,7 +270,7 @@ export default function Product() {
           <div style={{ marginTop: 56 }}>
             <h2 className="section-title" style={{ marginBottom: 24 }}>Related <em>Products</em></h2>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 20 }}>
-              {related.slice(0,4).map(p => <ProductCard key={p.ProductID} product={p}/>)}
+              {related.slice(0,4).map(p => <ProductCard key={p.productid ?? p.ProductID} product={p}/>)}
             </div>
           </div>
         )}

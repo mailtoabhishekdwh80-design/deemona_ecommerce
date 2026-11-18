@@ -35,7 +35,7 @@ const ProductDetail = () => {
         
         const prod = prodRes.data?.data;
         setProduct(prod);
-        setRelatedProducts(relatedRes.data?.data?.filter(p => p.productid !== parseInt(id)) || []);
+        setRelatedProducts((relatedRes.data?.data?.products || []).filter(p => p.productid !== parseInt(id)));
         setLoading(false);
       } catch (err) {
         console.error(err);
