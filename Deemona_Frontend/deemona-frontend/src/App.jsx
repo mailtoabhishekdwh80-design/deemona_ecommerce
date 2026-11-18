@@ -36,6 +36,7 @@ const AdminOrders    = lazy(() => import('./pages/admin/Orders.jsx'));
 const AdminCustomers = lazy(() => import('./pages/admin/Customers.jsx'));
 const AdminInventory = lazy(() => import('./pages/admin/Inventory.jsx'));
 const AdminSellers   = lazy(() => import('./pages/admin/Sellers.jsx'));
+const AdminReports   = lazy(() => import('./pages/admin/Reports.jsx'));
 const SellerPortal   = lazy(() => import('./pages/seller/SellerPortal.jsx'));
 
 function RequireAuth({ children }) {
@@ -112,6 +113,7 @@ export default function App() {
               <Route path="customers" element={<AdminCustomers />} />
               <Route path="inventory" element={<AdminInventory />} />
               <Route path="sellers"   element={<AdminSellers />} />
+              <Route path="reports"   element={<AdminReports />} />
             </Route>
 
             <Route path="/legal/terms"   element={<Terms />} />
