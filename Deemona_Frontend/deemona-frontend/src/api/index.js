@@ -239,6 +239,8 @@ export const Admin = {
   changeRole:   (id, body)  => api.patch(`/auth/admin/users/${id}/role`, body),
   removeUser:   id          => api.delete(`/auth/admin/users/${id}`),
   activity:     ()          => api.get('/auth/admin/activity'),
+  orderCounter: ()          => api.get('/admin/order-counter'),
+  resetOrderCounter: ()     => api.post('/admin/order-counter/reset', { confirm: 'RESET ORDER COUNTER' }),
 };
 
 // ═══════════════════════════════════════════════════════════

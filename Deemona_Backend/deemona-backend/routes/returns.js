@@ -279,7 +279,7 @@ router.post('/admin/:id/receive', limiters.write, authenticate, adminOnly,
         if (done.length) return null;
         await run('UPDATE return_requests SET restocked=$2, updatedat=NOW() WHERE returnid=$1', [id, restock]);
       } else {
-        await run("UPDATE return_requests SET status='received', restocked=$2, updatedat=NOW() WHERE returnid=$1", [id, restock]);
+        await run("UPDATE return_requests SET status='received', restocked=$2, pickupstatus=CASE WHEN pickupstatus='scheduled' THEN 'picked_up' ELSE pickupstatus END, updatedat=NOW() WHERE returnid=$1", [id, restock]);
       }
       if (restock) await run(
         `UPDATE products p SET stockquantity = p.stockquantity + ri.quantity FROM return_items ri
@@ -289,6 +289,76 @@ router.post('/admin/:id/receive', limiters.write, authenticate, adminOnly,
     });
     if (!out) return fail(res, 'Only an approved or refunded request that has not been received yet can be marked received', 409);
     ok(res, { restocked: restock });
+  }));
+
+
+// ═════════════════════ PICKUP ═════════════════════
+// Pickups are arranged and recorded by hand (no courier API is connected): the admin books the pickup with a courier
+// and records the date, slot and tracking number here; the customer sees it on the return page.
+//   none/failed/cancelled -> scheduled -> picked_up
+//                         -> failed (customer unavailable etc.; can be scheduled again) or cancelled
+const PICKUP_MAX_ATTEMPTS = 3;
+
+router.post('/admin/:id/pickup', limiters.write, authenticate, adminOnly,
+  [param('id').isInt(), body('date').isISO8601().withMessage('Pickup date is required'),
+   body('slot').optional({ nullable: true }).isString().isLength({ max: 40 }), body('carrier').optional({ nullable: true }).isString().isLength({ max: 100 }),
+   body('tracking').optional({ nullable: true }).isString().isLength({ max: 100 }), body('address').optional({ nullable: true }).isString().isLength({ max: 500 })], validate,
+  wrap(async (req, res) => {
+    const id = toInt(req.params.id);
+    const date = String(req.body.date).slice(0, 10);
+    if (date < new Date().toISOString().slice(0, 10)) return fail(res, 'The pickup date cannot be in the past', 422);
+    const out = await tx(async run => {
+      const [rr] = await run(
+        `SELECT rr.status, rr.pickupstatus, rr.pickupaddress, o.shippingaddress FROM return_requests rr JOIN orders o ON o.orderid=rr.orderid WHERE rr.returnid=$1 FOR UPDATE OF rr`, [id]);
+      if (!rr) return { code: 404, error: 'Return request not found' };
+      if (rr.status !== 'approved') return { code: 409, error: `A pickup can only be arranged for an approved return (this one is ${rr.status})` };
+      if (rr.pickupstatus === 'picked_up') return { code: 409, error: 'This return has already been picked up' };
+      const address = (req.body.address || '').trim() || rr.pickupaddress || rr.shippingaddress || null;
+      if (!address) return { code: 422, error: 'There is no pickup address on file. Please enter one.' };
+      await run(`UPDATE return_requests SET pickupstatus='scheduled', pickupdate=$2, pickupslot=$3, pickupcarrier=$4, pickuptracking=$5, pickupaddress=$6, pickupnote=NULL, updatedat=NOW() WHERE returnid=$1`,
+        [id, date, req.body.slot || null, req.body.carrier || null, req.body.tracking || null, address]);
+      const when = new Date(date + 'T00:00:00Z').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+      await event(run, id, 'admin', req.user.id, 'message', null, `Pickup scheduled for ${when}${req.body.slot ? ` (${req.body.slot})` : ''}${req.body.carrier ? ` with ${req.body.carrier}` : ''}${req.body.tracking ? `, tracking ${req.body.tracking}` : ''}. Please keep the item packed and ready.`);
+      return { ok: true };
+    });
+    if (out.error) return fail(res, out.error, out.code);
+    ok(res, { pickupstatus: 'scheduled' });
+  }));
+
+router.post('/admin/:id/pickup/status', limiters.write, authenticate, adminOnly,
+  [param('id').isInt(), body('status').isIn(['picked_up', 'failed', 'cancelled']), body('note').optional({ nullable: true }).isString().isLength({ max: 500 })], validate,
+  wrap(async (req, res) => {
+    const id = toInt(req.params.id);
+    const { status } = req.body, note = (req.body.note || '').trim();
+    if (status === 'failed' && !note) return fail(res, 'Please say why the pickup failed', 422);
+    const out = await tx(async run => {
+      const [rr] = await run('SELECT pickupstatus, pickupattempts FROM return_requests WHERE returnid=$1 FOR UPDATE', [id]);
+      if (!rr) return { code: 404, error: 'Return request not found' };
+      if (rr.pickupstatus !== 'scheduled') return { code: 409, error: 'Only a scheduled pickup can be updated' };
+      const attempts = rr.pickupattempts + (status === 'failed' ? 1 : 0);
+      await run(`UPDATE return_requests SET pickupstatus=$2::varchar, pickupattempts=$3::int, pickupnote=$4, pickedupat=CASE WHEN $2::varchar='picked_up' THEN NOW() ELSE pickedupat END, updatedat=NOW() WHERE returnid=$1`,
+        [id, status, attempts, note || null]);
+      const msg = status === 'picked_up' ? 'The item was picked up and is on its way back to us.'
+        : status === 'failed' ? `The pickup attempt did not succeed${note ? `: ${note}` : ''}. ${attempts >= PICKUP_MAX_ATTEMPTS ? 'After repeated attempts we may ask you to send the item yourself.' : 'We will reschedule it.'}`
+        : `The pickup was cancelled${note ? `: ${note}` : ''}.`;
+      await event(run, id, 'admin', req.user.id, 'message', null, msg);
+      return { ok: true, attempts };
+    });
+    if (out.error) return fail(res, out.error, out.code);
+    ok(res, { pickupstatus: status, attempts: out.attempts, tooManyAttempts: status === 'failed' && out.attempts >= PICKUP_MAX_ATTEMPTS });
+  }));
+
+// The customer may correct the address while the return is approved and the item has not been collected yet.
+router.post('/mine/:id/pickup-address', limiters.write, authenticate, customerOnly,
+  [param('id').isInt(), body('address').isString().trim().isLength({ min: 10, max: 500 }).withMessage('Please enter the full pickup address')], validate,
+  wrap(async (req, res) => {
+    const upd = await one(
+      `UPDATE return_requests SET pickupaddress=$3, updatedat=NOW()
+        WHERE returnid=$1 AND customerid=$2 AND status='approved' AND pickupstatus <> 'picked_up' RETURNING returnid`,
+      [toInt(req.params.id), req.user.id, req.body.address.trim()]);
+    if (!upd) return fail(res, 'The pickup address can only be changed on an approved return that has not been collected yet', 409);
+    await query(`INSERT INTO return_events(returnid,actortype,actorid,kind,message) VALUES($1,'customer',$2,'message','Pickup address updated by the customer.')`, [upd.returnid, req.user.id]);
+    ok(res, { message: 'Pickup address updated' });
   }));
 
 // record the refund (admin / super_admin only)

@@ -254,15 +254,22 @@ router.get('/affiliates/:id', authenticate, adminOnly, [param('id').isInt()], va
   })
 );
 
-router.post('/affiliates/track', wrap(async (req,res) => {
+// Needs a login: a customer can only credit THEIR OWN order (admins may credit any). An order can earn commission for one affiliate only,
+// and cancelled orders earn nothing. Previously anyone could post any order id and mint commission.
+router.post('/affiliates/track', authenticate, wrap(async (req,res) => {
   const { referralCode, orderID } = req.body;
   if (!referralCode) return fail(res, 'Referral code required', 400);
   const oid = parseInt(orderID, 10);
   if (!Number.isInteger(oid)) return fail(res, 'Order not found', 404);
   const aff = await one("SELECT affiliateid,commissionrate FROM affiliates WHERE referralcode=? AND status='active'", [referralCode]);
   if (!aff) return fail(res, 'Invalid referral code', 404);
-  const order = await one('SELECT totalamount FROM orders WHERE orderid=?', [oid]);
+  const order = await one('SELECT totalamount, customerid, status FROM orders WHERE orderid=?', [oid]);
   if (!order) return fail(res, 'Order not found', 404);
+  const isAdmin = req.user.role !== 'customer';
+  if (!isAdmin && Number(order.customerid) !== Number(req.user.id)) return fail(res, 'Order not found', 404);   // not yours: look the same as missing
+  if (['cancelled', 'refunded'].includes(String(order.status))) return fail(res, 'This order cannot earn commission', 400);
+  const other = await one('SELECT affiliateid FROM affiliateconversions WHERE orderid=? AND affiliateid<>?', [oid, aff.affiliateid]);
+  if (other) return fail(res, 'This order is already credited to another affiliate', 409);
   const commission = Math.round(Number(order.totalamount)*(Number(aff.commissionrate)/100)*100)/100;
   // One conversion per (affiliate, order): tracking the same order again updates it. Earnings change only by the difference.
   const prev = await one('SELECT commissionearned FROM affiliateconversions WHERE affiliateid=? AND orderid=?', [aff.affiliateid, oid]);

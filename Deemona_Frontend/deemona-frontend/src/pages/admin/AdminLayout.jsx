@@ -10,6 +10,8 @@ const NAV = [
   { label: "Inventory",  path: "/admin/inventory",  icon: "layers" },
   { label: "Sellers",    path: "/admin/sellers",    icon: "users" },
   { label: "Returns",    path: "/admin/returns",    icon: "undo" },
+  { label: "COD",        path: "/admin/cod",        icon: "layers" },
+  { label: "Fraud",      path: "/admin/fraud",      icon: "check" },
   { label: "Specs",      path: "/admin/specs",      icon: "check" },
   { label: "Reports",    path: "/admin/reports",    icon: "chart" },
 ];

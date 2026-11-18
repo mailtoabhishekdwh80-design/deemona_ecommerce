@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { Orders as OrdersAPI } from '../../api/index.js';
+import { Orders as OrdersAPI, Admin } from '../../api/index.js';
 import { useToast } from '../../context/ToastContext.jsx';
 import Spinner from '../../components/Spinner.jsx';
 
@@ -9,6 +9,33 @@ const STATUS_COLORS = {
   processing: { bg: '#ede9fe', color: '#5b21b6' }, shipped: { bg: '#cffafe', color: '#155e75' },
   delivered: { bg: '#d1fae5', color: '#065f46' }, cancelled: { bg: '#fee2e2', color: '#991b1b' },
 };
+
+
+// Shows what the next order number will be and lets an admin pull it back after test orders were deleted.
+// It can only move to just above the highest existing order, never onto a number that is in use.
+function OrderNumbering({ toast }) {
+  const [st, setSt] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const load = () => Admin.orderCounter().then(d => setSt(d.data)).catch(() => setSt(null));
+  useEffect(() => { load(); }, []);
+  if (!st) return null;
+  const reset = async () => {
+    if (!window.confirm(`The next order will be #${st.safeResetTo} instead of #${st.nextOrderId}. Existing orders are not touched. Continue?`)) return;
+    setBusy(true);
+    try { const d = await Admin.resetOrderCounter(); toast(d.data?.message || 'Done', 'success'); await load(); }
+    catch (e) { toast(e?.error || 'Reset failed', 'error'); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div style={{ marginTop: 20, padding: '14px 18px', border: '1px solid var(--border)', borderRadius: 10, background: 'var(--white)', display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap', fontSize: 13 }}>
+      <div><b>Order numbering</b><div style={{ color: 'var(--muted)', fontSize: 12, marginTop: 2 }}>
+        Next order will be <b>#{st.nextOrderId}</b>. Highest existing order: {st.highestOrderId ? `#${st.highestOrderId}` : 'none'} ({st.orderCount} total).</div></div>
+      {st.needsReset
+        ? <button onClick={reset} disabled={busy} className="btn btn-outline btn-sm">{busy ? 'Resetting…' : `Reset next number to #${st.safeResetTo}`}</button>
+        : <span style={{ color: 'var(--muted)', fontSize: 12 }}>No gaps to close.</span>}
+    </div>
+  );
+}
 
 export default function AdminOrders() {
   const { add: toast } = useToast();
@@ -126,6 +153,7 @@ export default function AdminOrders() {
           )}
         </div>
       )}
+      <OrderNumbering toast={toast} />
     </div>
   );
 }

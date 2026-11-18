@@ -1,7 +1,8 @@
 // pages/admin/Sellers.jsx — admin management of the seller marketplace
 // Tabs: Sellers (KYC review + status) · Listings (approval queue) · Commission · Payouts (ledger + settlements)
 import React, { useCallback, useEffect, useState } from 'react';
-import { adminSellerApi as api } from '../../api/sellerApi.js';
+import { adminSellerApi as api, openBlob } from '../../api/sellerApi.js';
+import { Categories } from '../../api/index.js';
 
 const C = { bg: '#0f172a', card: '#1a2035', input: '#141923', border: 'rgba(255,255,255,0.09)', text: '#e8eaf0', muted: '#7a8299',
   blue: '#5b8df6', green: '#34d399', gold: '#f9a825', rose: '#ff6b8a' };
@@ -55,7 +56,9 @@ function SellersTab() {
         <span>Cancel rate <b style={{ color: C.text }}>{perf.cancelRatePct ?? '—'}{perf.cancelRatePct != null && '%'}</b></span>
         <span>Return rate <b style={{ color: C.text }}>{perf.returnRatePct ?? '—'}{perf.returnRatePct != null && '%'}</b></span></div>}
       <div style={{ fontWeight: 700, marginBottom: 6 }}>KYC documents</div>
-      <Table rows={detail.kycDocuments} cols={[{ h: 'Type', v: r => r.doctype.replace(/_/g, ' ') }, { h: 'File', v: r => <a href={r.docurl} target="_blank" rel="noreferrer noopener" style={{ color: C.blue }}>Open</a> },
+      <Table rows={detail.kycDocuments} cols={[{ h: 'Type', v: r => r.doctype.replace(/_/g, ' ') }, { h: 'File', v: r => r.hasfile
+          ? <Btn small onClick={() => api.kycFile(r.docid).then(openBlob).catch(e => alert(e?.message || e?.error || 'Could not open the document'))}>View</Btn>
+          : r.docurl?.startsWith('https://') ? <a href={r.docurl} target="_blank" rel="noreferrer noopener" style={{ color: C.blue }}>Open link</a> : '' },
         { h: 'Status', v: r => <Badge t={r.status} /> }, { h: 'Note', v: r => r.reviewnote || '' },
         { h: '', v: r => <span style={{ display: 'flex', gap: 6 }}>{r.status !== 'approved' && <Btn small color={C.green} onClick={() => review(detail.seller.sellerid, r.docid, 'approved')}>Approve</Btn>}{r.status !== 'rejected' && <Btn small color={C.rose} onClick={() => review(detail.seller.sellerid, r.docid, 'rejected')}>Reject</Btn>}</span> }]} empty="No documents submitted yet." />
       <div style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
@@ -86,24 +89,49 @@ function ListingsTab() {
 
 // ── Commission ───────────────────────────────────────────────
 function CommissionTab() {
-  const [rules, setRules] = useState([]); const [f, setF] = useState({ ratePercent: '', categoryId: '', sellerId: '' }); const [msgNode, say, clear] = useMsg();
+  const [rules, setRules] = useState([]); const [cats, setCats] = useState([]); const [sellers, setSellers] = useState([]);
+  const [f, setF] = useState({ ratePercent: '', categoryId: '', sellerId: '' }); const [eff, setEff] = useState(null);
+  const [msgNode, say, clear] = useMsg();
   const load = () => api.rules().then(setRules).catch(e => say(e.message, true));
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    load();
+    Categories.list().then(r => { const d = r?.data ?? r; setCats((Array.isArray(d?.[0]) ? d[0] : Array.isArray(d) ? d : []).map(c => ({ id: c.categoryid ?? c.CategoryID, name: c.categoryname ?? c.CategoryName }))); }).catch(() => {});
+    api.sellers('').then(r => setSellers(Array.isArray(r) ? r : r?.sellers || [])).catch(() => {});
+  }, []);
+  // Show the rate that would apply to the current selection (seller rule > category rule > default).
+  useEffect(() => {
+    let off = false;
+    api.effectiveRate({ categoryId: f.categoryId || undefined, sellerId: f.sellerId || undefined }).then(r => { if (!off) setEff(r); }).catch(() => { if (!off) setEff(null); });
+    return () => { off = true; };
+  }, [f.categoryId, f.sellerId, rules]);
+  const catName = id => cats.find(c => String(c.id) === String(id))?.name || `Category #${id}`;
+  const sellerName = id => { const s = sellers.find(x => String(x.sellerid) === String(id)); return s ? s.businessname : `Seller #${id}`; };
   const add = async e => { e.preventDefault(); clear(); try {
     await api.addRule({ ratePercent: Number(f.ratePercent), categoryId: f.categoryId ? Number(f.categoryId) : null, sellerId: f.sellerId ? Number(f.sellerId) : null });
     say('Rule saved. It applies to future ledger entries only.'); setF({ ratePercent: '', categoryId: '', sellerId: '' }); load(); } catch (x) { say(x.message, true); } };
+  const remove = async r => { if (!window.confirm('Remove this rule? New earnings will use the next rule that applies.')) return; clear();
+    try { await api.removeRule(r.ruleid); say('Rule removed.'); load(); } catch (x) { say(x.message, true); } };
   return (<>{msgNode}
     <Card title="Active commission rules"><Table rows={rules} empty="No rules — earnings will be recorded as 'unrated'." cols={[
-      { h: 'Applies to', v: r => r.sellerid ? `Seller #${r.sellerid}${r.categoryid ? ` in category #${r.categoryid}` : ''}` : r.categoryid ? `Category #${r.categoryid}` : 'Platform default' },
-      { h: 'Rate', v: r => <b>{Number(r.ratepercent)}%</b> }, { h: 'Since', v: r => fd(r.createdat) }]} />
-      <div style={{ color: C.muted, fontSize: 12, marginTop: 10 }}>Order of precedence: seller-specific → category → platform default.</div></Card>
+      { h: 'Applies to', v: r => r.sellerid ? `${sellerName(r.sellerid)}${r.categoryid ? ` · ${catName(r.categoryid)}` : ' · all categories'}` : r.categoryid ? catName(r.categoryid) : 'Platform default (everything else)' },
+      { h: 'Rate', v: r => <b>{Number(r.ratepercent)}%</b> }, { h: 'Since', v: r => fd(r.createdat) },
+      { h: '', v: r => (r.sellerid || r.categoryid) ? <Btn small color={C.rose} onClick={() => remove(r)}>Remove</Btn> : <span style={{ color: C.muted, fontSize: 12 }}>change below</span> }]} />
+      <div style={{ color: C.muted, fontSize: 12, marginTop: 10 }}>Order of precedence: seller-specific → category → platform default. Changes apply to future ledger entries only.</div></Card>
     <Card title="Add or change a rule">
       <form onSubmit={add} style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'end' }}>
-        {[['ratePercent', 'Rate %', true], ['categoryId', 'Category ID (optional)'], ['sellerId', 'Seller ID (optional)']].map(([k, l, req]) =>
-          <label key={k} style={{ fontSize: 11, color: C.muted }}>{l}<br /><input required={req} type="number" step="0.01" min="0" style={{ ...inputStyle, width: 170 }} value={f[k]} onChange={e => setF({ ...f, [k]: e.target.value })} /></label>)}
+        <label style={{ fontSize: 12, color: C.muted, display: 'flex', flexDirection: 'column', gap: 4 }}>Rate %
+          <input required type="number" min="0" max="100" step="0.01" value={f.ratePercent} onChange={e => setF({ ...f, ratePercent: e.target.value })} style={{ ...inputStyle, width: 100 }} /></label>
+        <label style={{ fontSize: 12, color: C.muted, display: 'flex', flexDirection: 'column', gap: 4 }}>Category
+          <select value={f.categoryId} onChange={e => setF({ ...f, categoryId: e.target.value })} style={{ ...inputStyle, width: 220 }}>
+            <option value="">All categories (default)</option>{cats.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+        <label style={{ fontSize: 12, color: C.muted, display: 'flex', flexDirection: 'column', gap: 4 }}>Seller
+          <select value={f.sellerId} onChange={e => setF({ ...f, sellerId: e.target.value })} style={{ ...inputStyle, width: 220 }}>
+            <option value="">All sellers</option>{sellers.map(x => <option key={x.sellerid} value={x.sellerid}>{x.businessname}</option>)}</select></label>
         <Btn color={C.green}>Save rule</Btn>
       </form>
-      <div style={{ color: C.muted, fontSize: 12, marginTop: 8 }}>Leave both IDs empty to change the platform default. Saving replaces the existing rule for that same scope.</div></Card></>);
+      <div style={{ color: C.muted, fontSize: 12, marginTop: 10 }}>{eff ? (eff.ratePercent === null ? 'No rule applies to this selection yet.' : `Right now this selection earns ${eff.ratePercent}% commission.`) : ''}</div>
+    </Card>
+  </>);
 }
 
 // ── Payouts ──────────────────────────────────────────────────

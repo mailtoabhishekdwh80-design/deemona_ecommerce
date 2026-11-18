@@ -1,8 +1,6 @@
 // routes/inventory.js — Inventory management for Deemona (PostgreSQL).
 // Stock overview/alerts/valuation, per-product stock changes, suppliers, adjustment history, reports, reorder suggestions.
 // Rows are plain objects with lowercase keys; counts/sums of integers are cast to int so the JSON carries numbers.
-// NOTE: the Purchase Orders section (SECTION 4) is deliberately left exactly as it was — its tables do not match the
-// code and need their own audit. It is kept at the end of the stock routes, after '/:id', as before.
 'use strict';
 const router  = require('express').Router();
 const { body, param } = require('express-validator');
@@ -421,6 +419,175 @@ router.get('/report/movement', authenticate, adminOnly, wrap(async (req, res) =>
 }));
 
 // ══════════════════════════════════════════════════════════════════════════════
+// SECTION 4 — PURCHASE ORDERS (GRN — Goods Received Notes)
+// Declared BEFORE '/:id' on purpose: '/purchase-orders' is a single path segment and would otherwise be read as an id.
+// Tables: purchaseorders(poid, ponumber, supplierid, status, totalamount, expecteddate, notes, createdby, receivedat, receivednotes, ...)
+//         purchaseorderitems(poitemid, poid, productid, quantity [= ordered], unitcost, receivedqty)
+// Status: pending → partial → received, or pending → cancelled.
+// ══════════════════════════════════════════════════════════════════════════════
+
+const poLoad = async (id) => one(
+  `SELECT po.*, po.expecteddate AS expecteddeliverydate, s.Name AS SupplierName, s.Email AS SupplierEmail, au.Email AS CreatedByEmail
+     FROM PurchaseOrders po
+     LEFT JOIN Suppliers  s  ON s.SupplierID = po.SupplierID
+     LEFT JOIN AdminUsers au ON au.AdminID   = po.CreatedBy
+    WHERE po.POID=?`, [id]);
+
+// GET /api/inventory/purchase-orders
+router.get('/purchase-orders', authenticate, adminOnly, wrap(async (req, res) => {
+  const { page, limit, offset } = paginate(req.query);
+  const { status, supplier } = req.query;
+  const where  = ['1=1'];
+  const params = [];
+  if (status)   { where.push('po.Status=?');     params.push(status); }
+  if (supplier) { where.push('po.SupplierID=?'); params.push(toInt(supplier)); }
+
+  const total = (await one(`SELECT COUNT(*)::int AS total FROM PurchaseOrders po WHERE ${where.join(' AND ')}`, params)).total;
+  const rows = await query(`
+    SELECT po.*, po.expecteddate AS expecteddeliverydate, s.Name AS SupplierName, au.Email AS CreatedByEmail,
+           COUNT(poi.POItemID)::int AS ItemCount,
+           COALESCE(SUM(poi.Quantity),0)::int AS TotalUnitsOrdered,
+           COALESCE(SUM(poi.ReceivedQty),0)::int AS TotalUnitsReceived
+      FROM PurchaseOrders po
+      LEFT JOIN Suppliers  s  ON s.SupplierID  = po.SupplierID
+      LEFT JOIN AdminUsers au ON au.AdminID    = po.CreatedBy
+      LEFT JOIN PurchaseOrderItems poi ON poi.POID = po.POID
+     WHERE ${where.join(' AND ')}
+     GROUP BY po.POID, s.Name, au.Email
+     ORDER BY po.CreatedAt DESC
+     LIMIT ${Number(limit)} OFFSET ${Number(offset)}`, params);
+  ok(res, { purchaseOrders: rows, pagination: { total, page, limit, pages: pagesOf(total, limit) } });
+}));
+
+// GET /api/inventory/purchase-orders/:id
+router.get('/purchase-orders/:id', authenticate, adminOnly, [param('id').isInt()], validate,
+  wrap(async (req, res) => {
+    const id = toInt(req.params.id);
+    const po = await poLoad(id);
+    if (!po) return fail(res, 'Purchase order not found', 404);
+    const items = await query(`
+      SELECT poi.POItemID, poi.POID, poi.ProductID, poi.Quantity AS OrderedQty, poi.ReceivedQty, poi.UnitCost,
+             (poi.Quantity * poi.UnitCost) AS TotalCost, (poi.Quantity - poi.ReceivedQty) AS RemainingQty,
+             p.Name AS ProductName, p.SKU, p.Brand, c.CategoryName
+        FROM PurchaseOrderItems poi
+        JOIN Products    p ON p.ProductID = poi.ProductID
+        LEFT JOIN Categories c ON c.CategoryID=p.CategoryID
+       WHERE poi.POID=? ORDER BY poi.POItemID`, [id]);
+    ok(res, { ...po, items });
+  })
+);
+
+// POST /api/inventory/purchase-orders — create
+router.post('/purchase-orders', authenticate, adminOnly,
+  [body('supplierID').isInt(), body('items').isArray({ min: 1 })],
+  validate,
+  wrap(async (req, res) => {
+    const { supplierID, items, notes, expectedDeliveryDate } = req.body;
+
+    const sup = await one('SELECT supplierid FROM suppliers WHERE supplierid=?', [toInt(supplierID)]);
+    if (!sup) return fail(res, 'Supplier not found', 404);
+
+    // One line per product; quantity and cost must be real numbers.
+    const merged = new Map();
+    for (const item of items) {
+      const productID = toInt(item.productID), qty = parseInt(item.orderedQty, 10), cost = parseFloat(item.unitCost);
+      if (!productID || !Number.isInteger(qty) || qty <= 0 || !Number.isFinite(cost) || cost < 0)
+        return fail(res, 'Each item needs a product, a quantity above 0 and a unit cost', 400);
+      const cur = merged.get(productID);
+      merged.set(productID, cur ? { productID, qty: cur.qty + qty, cost } : { productID, qty, cost });
+    }
+    const lines = [...merged.values()];
+    const found = await query('SELECT productid FROM products WHERE productid = ANY($1::int[])', [lines.map(l => l.productID)]);
+    if (found.length !== lines.length) return fail(res, 'One or more products were not found', 404);
+    const totalAmount = Math.round(lines.reduce((sum, l) => sum + l.qty * l.cost, 0) * 100) / 100;
+
+    const conn = await pool.getConnection();
+    const c = conn.getClient();
+    try {
+      await c.query('BEGIN');
+      const ins = (await c.query(
+        `INSERT INTO PurchaseOrders (PONumber, SupplierID, Status, TotalAmount, Notes, ExpectedDate, CreatedBy)
+         VALUES ($1,$2,'pending',$3,$4,$5,$6) RETURNING POID`,
+        ['TMP-' + Date.now() + '-' + Math.floor(Math.random() * 1e6), toInt(supplierID), totalAmount, notes || null, expectedDeliveryDate || null, req.user.id])).rows[0];
+      const poID = ins.poid;
+      const poNumber = `PO-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}-${poID}`;
+      await c.query('UPDATE PurchaseOrders SET PONumber=$1 WHERE POID=$2', [poNumber, poID]);
+      for (const l of lines) {
+        await c.query('INSERT INTO PurchaseOrderItems (POID, ProductID, Quantity, ReceivedQty, UnitCost) VALUES ($1,$2,$3,0,$4)', [poID, l.productID, l.qty, l.cost]);
+      }
+      await c.query('COMMIT');
+      ok(res, { poID, poNumber, totalAmount, itemCount: lines.length, message: 'Purchase order created' }, 201);
+    } catch (e) {
+      try { await c.query('ROLLBACK'); } catch { /* connection gone */ }
+      throw e;
+    } finally {
+      conn.release();
+    }
+  })
+);
+
+// POST /api/inventory/purchase-orders/:id/receive — goods received note: adds stock and logs an adjustment per line
+router.post('/purchase-orders/:id/receive', authenticate, adminOnly,
+  [param('id').isInt(), body('items').isArray({ min: 1 })],
+  validate,
+  wrap(async (req, res) => {
+    const poID = toInt(req.params.id);
+    const { items, notes } = req.body;
+    const conn = await pool.getConnection();
+    const c = conn.getClient();
+
+    try {
+      await c.query('BEGIN');
+      const po = (await c.query("SELECT * FROM PurchaseOrders WHERE POID=$1 AND Status IN ('pending','partial') FOR UPDATE", [poID])).rows[0];
+      if (!po) { await c.query('ROLLBACK'); return fail(res, 'Purchase order not found or already completed', 404); }
+
+      const received = [];
+      for (const item of items) {
+        const qty = parseInt(item.receivedQty, 10);
+        if (!Number.isInteger(qty) || qty <= 0) continue;
+        const productID = toInt(item.productID);
+
+        const line = (await c.query('SELECT POItemID, Quantity, ReceivedQty FROM PurchaseOrderItems WHERE POID=$1 AND ProductID=$2 FOR UPDATE', [poID, productID])).rows[0];
+        if (!line) { await c.query('ROLLBACK'); return fail(res, `Product ${productID} is not on this purchase order`, 400); }
+        const remaining = line.quantity - line.receivedqty;
+        if (qty > remaining) { await c.query('ROLLBACK'); return fail(res, `Cannot receive ${qty}: only ${remaining} still expected for product ${productID}`, 400); }
+
+        await c.query('UPDATE PurchaseOrderItems SET ReceivedQty = ReceivedQty + $1 WHERE POItemID=$2', [qty, line.poitemid]);
+        const old = (await c.query('SELECT StockQuantity, Name FROM Products WHERE ProductID=$1 FOR UPDATE', [productID])).rows[0];
+        const newStock = Number(old.stockquantity) + qty;
+        await c.query('UPDATE Products SET StockQuantity=$1, UpdatedAt=NOW() WHERE ProductID=$2', [newStock, productID]);
+        await c.query(
+          'INSERT INTO StockAdjustments (ProductID, OldQuantity, NewQuantity, Reason, Reference, AdjustedBy) VALUES ($1,$2,$3,$4,$5,$6)',
+          [productID, old.stockquantity, newStock, `GRN - PO#${po.ponumber}`, po.ponumber, req.user.id]);
+        received.push({ productID, productName: old.name, receivedQty: qty, newStock });
+      }
+      if (!received.length) { await c.query('ROLLBACK'); return fail(res, 'Nothing to receive: enter a quantity above 0', 400); }
+
+      const remaining = (await c.query('SELECT COALESCE(SUM(Quantity - ReceivedQty),0)::int AS r FROM PurchaseOrderItems WHERE POID=$1', [poID])).rows[0].r;
+      const newStatus = remaining <= 0 ? 'received' : 'partial';
+      await c.query('UPDATE PurchaseOrders SET Status=$1, ReceivedAt=NOW(), ReceivedNotes=COALESCE($2,ReceivedNotes), UpdatedAt=NOW() WHERE POID=$3', [newStatus, notes || null, poID]);
+      await c.query('COMMIT');
+      ok(res, { poID, status: newStatus, received, message: `GRN processed — PO is now ${newStatus}` });
+    } catch (e) {
+      try { await c.query('ROLLBACK'); } catch { /* connection gone */ }
+      throw e;
+    } finally {
+      conn.release();
+    }
+  })
+);
+
+// PATCH /api/inventory/purchase-orders/:id/cancel — only while nothing has been received
+router.patch('/purchase-orders/:id/cancel', authenticate, adminOnly,
+  [param('id').isInt()], validate,
+  wrap(async (req, res) => {
+    const upd = await query("UPDATE PurchaseOrders SET Status='cancelled', UpdatedAt=NOW() WHERE POID=? AND Status='pending' RETURNING POID", [toInt(req.params.id)]);
+    if (!upd.length) return fail(res, 'Order not found or cannot be cancelled', 404);
+    ok(res, { message: 'Purchase order cancelled' });
+  })
+);
+
+// ══════════════════════════════════════════════════════════════════════════════
 // SECTION 2 — INDIVIDUAL PRODUCT INVENTORY
 // ══════════════════════════════════════════════════════════════════════════════
 
@@ -576,211 +743,6 @@ router.patch('/:id/reorder-level', authenticate, adminOnly,
 );
 
 // ══════════════════════════════════════════════════════════════════════════════
-// SECTION 4 — PURCHASE ORDERS (GRN — Goods Received Notes)
-// ══════════════════════════════════════════════════════════════════════════════
-
-// GET /api/inventory/purchase-orders
-router.get('/purchase-orders', authenticate, adminOnly, wrap(async (req, res) => {
-  const { page, limit, offset } = paginate(req.query);
-  const { status, supplier } = req.query;
-  const where  = ['1=1'];
-  const params = [];
-
-  if (status)   { where.push('po.Status=?');     params.push(status); }
-  if (supplier) { where.push('po.SupplierID=?'); params.push(toInt(supplier)); }
-
-  const [[countRow]] = await pool.execute(
-    `SELECT COUNT(*) AS total FROM PurchaseOrders po WHERE ${where.join(' AND ')}`, params
-  );
-
-  const [rows] = await pool.execute(`
-    SELECT po.*, s.Name AS SupplierName,
-           au.Email AS CreatedByEmail,
-           COUNT(poi.POIID) AS ItemCount,
-           SUM(poi.OrderedQty) AS TotalUnitsOrdered,
-           SUM(poi.ReceivedQty) AS TotalUnitsReceived
-    FROM PurchaseOrders po
-    LEFT JOIN Suppliers    s  ON s.SupplierID  = po.SupplierID
-    LEFT JOIN AdminUsers   au ON au.AdminID    = po.CreatedBy
-    LEFT JOIN PurchaseOrderItems poi ON poi.POID = po.POID
-    WHERE ${where.join(' AND ')}
-    GROUP BY po.POID
-    ORDER BY po.CreatedAt DESC
-    LIMIT ${Number(limit)} OFFSET ${Number(offset)}
-  `, params);
-
-  ok(res, {
-    purchaseOrders: rows,
-    pagination: { total: countRow.total, page, limit, pages: Math.ceil(countRow.total / limit) },
-  });
-}));
-
-// GET /api/inventory/purchase-orders/:id
-router.get('/purchase-orders/:id', authenticate, adminOnly, [param('id').isInt()], validate,
-  wrap(async (req, res) => {
-    const [[po]] = await pool.execute(`
-      SELECT po.*, s.Name AS SupplierName, s.ContactEmail AS SupplierEmail,
-             au.Email AS CreatedByEmail
-      FROM PurchaseOrders po
-      LEFT JOIN Suppliers  s  ON s.SupplierID = po.SupplierID
-      LEFT JOIN AdminUsers au ON au.AdminID   = po.CreatedBy
-      WHERE po.POID=?
-    `, [toInt(req.params.id)]);
-    if (!po) return fail(res, 'Purchase order not found', 404);
-
-    const [items] = await pool.execute(`
-      SELECT poi.*, p.Name AS ProductName, p.SKU, p.Brand, c.CategoryName
-      FROM PurchaseOrderItems poi
-      JOIN Products    p ON p.ProductID = poi.ProductID
-      LEFT JOIN Categories c ON c.CategoryID=p.CategoryID
-      WHERE poi.POID=?
-    `, [toInt(req.params.id)]);
-
-    ok(res, { ...po, items });
-  })
-);
-
-// POST /api/inventory/purchase-orders
-// Create a new purchase order
-router.post('/purchase-orders', authenticate, adminOnly,
-  [body('supplierID').isInt(), body('items').isArray({ min: 1 })],
-  validate,
-  wrap(async (req, res) => {
-    const { supplierID, items, notes, expectedDeliveryDate } = req.body;
-    const conn = await pool.getConnection();
-
-    try {
-      await conn.beginTransaction();
-
-      // Calculate totals
-      let totalAmount = 0;
-      const poItems = [];
-      for (const item of items) {
-        const qty   = parseInt(item.orderedQty);
-        const price = parseFloat(item.unitCost);
-        totalAmount += qty * price;
-        poItems.push({ productID: toInt(item.productID), qty, price, total: qty * price });
-      }
-
-      // Generate PO Number
-      const poNumber = `PO-${Date.now()}`;
-
-      const [result] = await conn.execute(`
-        INSERT INTO PurchaseOrders
-          (PONumber, SupplierID, Status, TotalAmount, Notes, ExpectedDeliveryDate, CreatedBy)
-        VALUES (?,?,'pending',?,?,?,?)
-      `, [poNumber, toInt(supplierID), totalAmount, notes||null, expectedDeliveryDate||null, req.user.id]);
-
-      const poID = result.insertId;
-
-      for (const item of poItems) {
-        await conn.execute(`
-          INSERT INTO PurchaseOrderItems
-            (POID, ProductID, OrderedQty, ReceivedQty, UnitCost, TotalCost)
-          VALUES (?,?,?,0,?,?)
-        `, [poID, item.productID, item.qty, item.price, item.total]);
-      }
-
-      await conn.commit();
-      ok(res, { poID, poNumber, totalAmount, itemCount: poItems.length, message: 'Purchase order created' }, 201);
-    } catch (e) {
-      await conn.rollback(); throw e;
-    } finally {
-      conn.release();
-    }
-  })
-);
-
-// POST /api/inventory/purchase-orders/:id/receive
-// Receive goods against a PO (GRN — Goods Received Note)
-router.post('/purchase-orders/:id/receive', authenticate, adminOnly,
-  [param('id').isInt(), body('items').isArray({ min: 1 })],
-  validate,
-  wrap(async (req, res) => {
-    const poID = toInt(req.params.id);
-    const { items, notes } = req.body;
-    const conn = await pool.getConnection();
-
-    try {
-      await conn.beginTransaction();
-
-      const [[po]] = await conn.execute(
-        'SELECT * FROM PurchaseOrders WHERE POID=? AND Status IN ("pending","partial")', [poID]
-      );
-      if (!po) return fail(res, 'Purchase order not found or already completed', 404);
-
-      const received = [];
-      for (const item of items) {
-        const qty = parseInt(item.receivedQty);
-        if (qty <= 0) continue;
-
-        const productID = toInt(item.productID);
-
-        // Update PO item received qty
-        await conn.execute(`
-          UPDATE PurchaseOrderItems
-          SET ReceivedQty = ReceivedQty + ?
-          WHERE POID=? AND ProductID=?
-        `, [qty, poID, productID]);
-
-        // Update product stock
-        const [[old]] = await conn.execute(
-          'SELECT StockQuantity, Name FROM Products WHERE ProductID=?', [productID]
-        );
-        const newStock = old.StockQuantity + qty;
-
-        await conn.execute(
-          'UPDATE Products SET StockQuantity=?, UpdatedAt=NOW() WHERE ProductID=?',
-          [newStock, productID]
-        );
-
-        // Record adjustment
-        await conn.execute(`
-          INSERT INTO StockAdjustments
-            (ProductID, OldQuantity, NewQuantity, Reason, Reference, AdjustedBy)
-          VALUES (?,?,?,?,?,?)
-        `, [productID, old.StockQuantity, newStock, `GRN - PO#${po.PONumber}`, po.PONumber, req.user.id]);
-
-        received.push({ productID, productName: old.Name, receivedQty: qty, newStock });
-      }
-
-      // Check if PO is fully received
-      const [[remaining]] = await conn.execute(`
-        SELECT SUM(OrderedQty - ReceivedQty) AS remaining
-        FROM PurchaseOrderItems WHERE POID=?
-      `, [poID]);
-
-      const newStatus = remaining.remaining <= 0 ? 'received' : 'partial';
-      await conn.execute(
-        'UPDATE PurchaseOrders SET Status=?, ReceivedAt=NOW(), ReceivedNotes=? WHERE POID=?',
-        [newStatus, notes||null, poID]
-      );
-
-      await conn.commit();
-      ok(res, { poID, status: newStatus, received, message: `GRN processed — PO is now ${newStatus}` });
-    } catch (e) {
-      await conn.rollback(); throw e;
-    } finally {
-      conn.release();
-    }
-  })
-);
-
-// PATCH /api/inventory/purchase-orders/:id/cancel
-router.patch('/purchase-orders/:id/cancel', authenticate, adminOnly,
-  [param('id').isInt()], validate,
-  wrap(async (req, res) => {
-    const [[po]] = await pool.execute(
-      "SELECT POID FROM PurchaseOrders WHERE POID=? AND Status='pending'",
-      [toInt(req.params.id)]
-    );
-    if (!po) return fail(res, 'Order not found or cannot be cancelled', 404);
-    await pool.execute("UPDATE PurchaseOrders SET Status='cancelled' WHERE POID=?", [toInt(req.params.id)]);
-    ok(res, { message: 'Purchase order cancelled' });
-  })
-);
-
-// ══════════════════════════════════════════════════════════════════════════════
 // SECTION 8 — DATABASE SETUP (Run once to create PO tables)
 // ══════════════════════════════════════════════════════════════════════════════
 
@@ -807,7 +769,7 @@ router.patch('/purchase-orders/:id/cancel', authenticate, adminOnly,
 // by migrations/phase3_affiliate_supplier_fix.sql, so nothing is lost by
 // disabling the endpoint.
 router.post('/setup', authenticate, adminOnly, wrap(async (req, res) => {
-  fail(res, 'This setup endpoint is disabled: it targeted an outdated, MySQL-only schema definition. Supplier columns are now managed by migrations/phase3_affiliate_supplier_fix.sql; the PurchaseOrders/PurchaseOrderItems column-naming mismatch it also revealed needs its own audit before any fix.', 410);
+  fail(res, 'This setup endpoint is disabled: it targeted an outdated, MySQL-only schema definition. Supplier columns are now managed by migrations/phase3_affiliate_supplier_fix.sql; purchase-order columns are managed by migrations/phase9k_purchase_orders.sql.', 410);
 }));
 
 module.exports = router;

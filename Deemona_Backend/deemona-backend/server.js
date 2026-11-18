@@ -102,9 +102,13 @@ app.use('/api/ai', require('./routes/ai'));
 app.use('/api/reco',    require('./routes/reco'));
 app.use('/api/compare', require('./routes/compare'));
 app.use('/api/admin',   require('./routes/adminMigrate'));
+app.use('/api/admin',   require('./routes/adminTools'));   // order-counter reset and other small admin tools
 app.use('/api/sellers', require('./routes/sellers'));   // feature-flagged: FEATURE_SELLERS=true
 app.use('/api/finance', require('./routes/finance'));   // admin/super_admin GMV, commission, shipping, margin reports
 app.use('/api/specs',   require('./routes/specs'));     // admin review/verification of product specs
+app.use('/api/fraud',   require('./routes/fraud'));     // fraud review queue (admin)
+app.use('/api/cod',     require('./routes/cod'));       // COD collection + courier payout reconciliation (admin)
+app.use('/api/files',   require('./routes/files'));     // product image upload + public serving (KYC files are served from /api/sellers only)
 app.use('/api/returns', require('./routes/returns'));   // returns, refunds and disputes (customer + admin)
 
 // 404

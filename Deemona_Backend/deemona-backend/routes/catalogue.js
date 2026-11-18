@@ -92,10 +92,46 @@ router.delete('/categories/:id', authenticate, adminOnly, [param('id').isInt()],
 
 // ══ PRODUCTS ════════════════════════════════════════════════
 
+// The admin product form sends PascalCase field names (Name, Price, CategoryID ...); the API's documented names are camelCase.
+// Accept both: copy a PascalCase field to its camelCase name when the camelCase one was not sent.
+const FIELD_ALIASES = { Name: 'name', Description: 'description', SKU: 'sku', Brand: 'brand', CategoryID: 'categoryID', SupplierID: 'supplierID',
+  Price: 'price', MRP: 'mrp', CostPrice: 'costPrice', StockQuantity: 'stockQuantity', ReorderLevel: 'reorderLevel', Weight: 'weight',
+  Dimensions: 'dimensions', Tags: 'tags', IsFeatured: 'isFeatured', ShowPublicly: 'showPublicly', IsActive: 'isActive', ImageURLs: 'imageURLs' };
+const normalizeProductBody = (req, res, next) => {
+  const b = req.body && typeof req.body === 'object' ? req.body : {};
+  for (const [from, to] of Object.entries(FIELD_ALIASES)) if (b[from] !== undefined && b[to] === undefined) b[to] = b[from];
+  req.body = b;
+  next();
+};
+
+// Image list from the request: an array, or a JSON string of an array. Only http(s) links, at most 10, each under 500 characters.
+// Returns the JSON text to store, null when none was sent, or false when the value is invalid.
+function imageJson(v) {
+  if (v === undefined || v === null || v === '') return null;
+  let arr = v;
+  if (typeof v === 'string') { try { arr = JSON.parse(v); } catch { return false; } }
+  if (!Array.isArray(arr) || arr.length > 10) return false;
+  if (!arr.every(u => typeof u === 'string' && u.length <= 500 && /^https?:\/\//i.test(u))) return false;
+  return JSON.stringify(arr);
+}
+
+// True only for a valid, non-revoked-agnostic admin token. A customer or missing token is simply "not admin".
+function isAdminToken(req) {
+  const h = req.headers.authorization;
+  if (!h?.startsWith('Bearer ')) return false;
+  try {
+    const u = require('jsonwebtoken').verify(h.slice(7), process.env.JWT_SECRET || 'deemona-change-in-production');
+    return !!u.role && u.role !== 'customer';
+  } catch { return false; }
+}
+
 router.get('/products', wrap(async (req, res) => {
   const { page, limit, offset } = paginate(req.query);
   const { search, category, minPrice, maxPrice, minRating, inStock, featured, brand, sort = 'relevance' } = req.query;
-  const where = ['p.isactive=true', '(p.showpublicly=true OR p.showpublicly IS NULL)']; const params = [];
+  // Admins may look past the storefront rules: ?status=inactive (switched off), ?status=all (everything incl. hidden).
+  // Anyone else asking for it just gets the normal public list, so this never leaks hidden products.
+  const adminView = isAdminToken(req) && ['inactive', 'all'].includes(req.query.status) ? req.query.status : null;
+  const where = adminView === 'all' ? ['1=1'] : adminView === 'inactive' ? ['p.isactive=false'] : ['p.isactive=true', '(p.showpublicly=true OR p.showpublicly IS NULL)']; const params = [];
 
   if (search)   { where.push('(p.name ILIKE ? OR p.description ILIKE ? OR p.brand ILIKE ? OR p.tags ILIKE ?)'); const q = `%${search}%`; params.push(q, q, q, q); }
   if (category) { where.push('(c.categoryname=? OR p.categoryid=(SELECT categoryid FROM categories WHERE categoryname=? LIMIT 1))'); params.push(category, category); }
@@ -149,38 +185,42 @@ router.get('/products/:id/price-history', [param('id').isInt()], validate, wrap(
     [toInt(req.params.id)]));
 }));
 
-router.post('/products', authenticate, adminOnly,
+router.post('/products', authenticate, adminOnly, normalizeProductBody,
   [body('name').notEmpty(), body('price').isFloat({ min: 0 }), body('categoryID').isInt()], validate,
   wrap(async (req, res) => {
     const { name, description, sku, brand, categoryID, supplierID, price, mrp, costPrice, stockQuantity, reorderLevel, weight, dimensions, tags, isFeatured, showPublicly } = req.body;
+    const images = imageJson(req.body.imageURLs);
+    if (images === false) return fail(res, 'Images must be a list of up to 10 http(s) links', 422);
     try {
       const row = await one(
-        `INSERT INTO Products(Name,Description,SKU,Brand,CategoryID,SupplierID,Price,MRP,CostPrice,StockQuantity,ReorderLevel,Weight,Dimensions,Tags,IsFeatured,ShowPublicly,IsActive)
-         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,true) RETURNING ProductID`,
+        `INSERT INTO Products(Name,Description,SKU,Brand,CategoryID,SupplierID,Price,MRP,CostPrice,StockQuantity,ReorderLevel,Weight,Dimensions,Tags,IsFeatured,ShowPublicly,ImageURLs,IsActive)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,true) RETURNING ProductID`,
         [name, description || null, sku || null, brand || null, categoryID, supplierID || null, price, mrp || price, costPrice || null,
-         stockQuantity || 0, reorderLevel || 10, weight || null, dimensions || null, tagText(tags), bool(isFeatured), showPublicly !== false]);
+         stockQuantity || 0, reorderLevel || 10, weight || null, dimensions || null, tagText(tags), bool(isFeatured), showPublicly !== false, images]);
       ok(res, { productID: row.productid, message: 'Product created' }, 201);
     } catch (e) { if (isDup(e)) return fail(res, 'A product with this SKU already exists', 409); throw e; }
   })
 );
 
-router.put('/products/:id', authenticate, adminOnly, [param('id').isInt()], validate,
+router.put('/products/:id', authenticate, adminOnly, normalizeProductBody, [param('id').isInt()], validate,
   wrap(async (req, res) => {
     const id = toInt(req.params.id);
     const old = await one('SELECT Price FROM Products WHERE ProductID=?', [id]);
     if (!old) return fail(res, 'Product not found', 404);
     const { name, description, sku, brand, categoryID, price, mrp, costPrice, stockQuantity, reorderLevel, tags, isFeatured, isActive, showPublicly } = req.body;
+    const images = imageJson(req.body.imageURLs);
+    if (images === false) return fail(res, 'Images must be a list of up to 10 http(s) links', 422);
     try {
       await query(
         `UPDATE Products SET
            Name=COALESCE(?,Name), Description=COALESCE(?,Description), SKU=COALESCE(?,SKU), Brand=COALESCE(?,Brand),
            CategoryID=COALESCE(?::int,CategoryID), Price=COALESCE(?::numeric,Price), MRP=COALESCE(?::numeric,MRP), CostPrice=COALESCE(?::numeric,CostPrice),
            StockQuantity=COALESCE(?::int,StockQuantity), ReorderLevel=COALESCE(?::int,ReorderLevel), Tags=COALESCE(?,Tags),
-           IsFeatured=COALESCE(?::boolean,IsFeatured), IsActive=COALESCE(?::boolean,IsActive), ShowPublicly=COALESCE(?::boolean,ShowPublicly), UpdatedAt=NOW()
+           IsFeatured=COALESCE(?::boolean,IsFeatured), IsActive=COALESCE(?::boolean,IsActive), ShowPublicly=COALESCE(?::boolean,ShowPublicly), ImageURLs=COALESCE(?,ImageURLs), UpdatedAt=NOW()
          WHERE ProductID=?`,
         [name || null, description || null, sku || null, brand || null, categoryID || null, num(price), num(mrp), num(costPrice),
          num(stockQuantity), num(reorderLevel), tagText(tags),
-         isFeatured != null ? bool(isFeatured) : null, isActive != null ? bool(isActive) : null, showPublicly != null ? bool(showPublicly) : null, id]);
+         isFeatured != null ? bool(isFeatured) : null, isActive != null ? bool(isActive) : null, showPublicly != null ? bool(showPublicly) : null, images, id]);
     } catch (e) { if (isDup(e)) return fail(res, 'A product with this SKU already exists', 409); throw e; }
     if (num(price) != null && num(price) !== Number(old.price)) {
       await query('INSERT INTO ProductPriceHistory(ProductID,OldPrice,NewPrice,ChangeReason,ChangedBy) VALUES(?,?,?,?,?)',

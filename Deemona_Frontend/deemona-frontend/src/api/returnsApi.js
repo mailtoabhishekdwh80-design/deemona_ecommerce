@@ -34,6 +34,7 @@ export const returnsApi = {
   detail:      id => un(sharedApi.get(`/returns/mine/${id}`)),
   message:     (id, message) => un(sharedApi.post(`/returns/mine/${id}/messages`, { message })),
   cancel:      id => un(sharedApi.post(`/returns/mine/${id}/cancel`)),
+  pickupAddress: (id, address) => un(sharedApi.post(`/returns/mine/${id}/pickup-address`, { address })),
   escalate:    (id, message) => un(sharedApi.post(`/returns/mine/${id}/escalate`, { message })),
   // admin
   adminList:   (status, page) => un(sharedApi.get('/returns/admin/list', { params: { status: status || 'open', page } })),
@@ -41,5 +42,7 @@ export const returnsApi = {
   decide:      (id, decision, note) => un(sharedApi.post(`/returns/admin/${id}/decision`, { decision, note })),
   receive:     (id, restock, note) => un(sharedApi.post(`/returns/admin/${id}/receive`, { restock, note })),
   refund:      (id, amount, reference, note) => un(sharedApi.post(`/returns/admin/${id}/refund`, { amount, reference, note })),
+  schedulePickup: (id, body) => un(sharedApi.post(`/returns/admin/${id}/pickup`, body)),
+  pickupStatus:   (id, status, note) => un(sharedApi.post(`/returns/admin/${id}/pickup/status`, { status, note })),
   adminMessage:(id, message) => un(sharedApi.post(`/returns/admin/${id}/messages`, { message })),
 };

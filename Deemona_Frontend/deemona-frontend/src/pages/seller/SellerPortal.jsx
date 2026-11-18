@@ -3,7 +3,8 @@
 //   /seller/products  /seller/orders /seller/earnings
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { Link, NavLink, Navigate, Outlet, Route, Routes, useNavigate } from 'react-router-dom';
-import { sellerApi, SELLER_TOKEN_KEY } from '../../api/sellerApi.js';
+import { sellerApi, SELLER_TOKEN_KEY, openBlob } from '../../api/sellerApi.js';
+import ImageUploadButton from '../../components/ImageUploadButton.jsx';
 import { Categories } from '../../api/index.js';
 
 // ── tiny seller session (separate from the shopper/admin AuthContext) ──
@@ -139,12 +140,15 @@ function Dashboard() {
 function Kyc() {
   const { seller, reload } = useSeller();
   const [docs, setDocs] = useState([]); const [err, setErr] = useState(''); const [ok, setOk] = useState('');
-  const [doc, setDoc] = useState({ docType: 'pan', docUrl: '' });
+  const [doc, setDoc] = useState({ docType: 'pan', file: null }); const [uploading, setUploading] = useState(false); const [docKey, setDocKey] = useState(0);
   const [p, setP] = useState({ gstNumber: '', panNumber: '', address: '', city: '', state: '', pincode: '', beneficiaryName: '', ifsc: '', bankAccountLast4: '' });
   const load = () => sellerApi.kycList().then(setDocs).catch(x => setErr(x.message));
   useEffect(() => { load(); }, []);
   const addDoc = async e => { e.preventDefault(); setErr(''); setOk('');
-    try { await sellerApi.kycAdd(doc); setDoc({ ...doc, docUrl: '' }); setOk('Document submitted.'); load(); reload(); } catch (x) { setErr(x.message); } };
+    if (!doc.file) return setErr('Please choose a file');
+    setUploading(true);
+    try { await sellerApi.kycUpload(doc.docType, doc.file); setDoc({ ...doc, file: null }); setDocKey(k => k + 1); setOk('Document uploaded.'); load(); reload(); }
+    catch (x) { setErr(x.message); } finally { setUploading(false); } };
   const save = async e => { e.preventDefault(); setErr(''); setOk('');
     try { const body = Object.fromEntries(Object.entries(p).filter(([, v]) => v)); await sellerApi.saveProfile(body); setOk('Profile saved.'); reload(); } catch (x) { setErr(x.message); } };
   const set = k => e => setP({ ...p, [k]: e.target.value });
@@ -167,16 +171,17 @@ function Kyc() {
     </div>
     <div className="card" style={{ padding: 18 }}>
       <h3>KYC documents</h3>
-      <p style={{ fontSize: 13, color: 'var(--text3)', margin: '4px 0 12px' }}>Required: PAN, bank proof, and a GST certificate <i>or</i> business registration. Paste a secure https link to each file. Use a private share link you can revoke — please do not post public links to identity documents.</p>
-      <form onSubmit={addDoc} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+      <p style={{ fontSize: 13, color: 'var(--text3)', margin: '4px 0 12px' }}>Required: PAN, bank proof, and a GST certificate <i>or</i> business registration. Upload a clear photo or PDF (JPEG, PNG, WebP or PDF, up to 5 MB). Files are stored encrypted and only our verification team can open them.</p>
+      <form onSubmit={addDoc} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12, alignItems: 'center' }}>
         <select className="input" style={{ width: 220 }} value={doc.docType} onChange={e => setDoc({ ...doc, docType: e.target.value })}>
           {['pan', 'gst_certificate', 'business_registration', 'bank_proof', 'address_proof', 'brand_authorization'].map(t => <option key={t} value={t}>{t.replace(/_/g, ' ')}</option>)}
         </select>
-        <input className="input" style={{ flex: 1, minWidth: 220 }} required placeholder="https://…" value={doc.docUrl} onChange={e => setDoc({ ...doc, docUrl: e.target.value })} />
-        <button className="btn btn-primary">Submit</button>
+        <input className="input" style={{ flex: 1, minWidth: 220 }} type="file" required accept="image/jpeg,image/png,image/webp,application/pdf" onChange={e => setDoc({ ...doc, file: e.target.files?.[0] || null })} key={docKey} />
+        <button className="btn btn-primary" disabled={uploading || !doc.file}>{uploading ? 'Uploading…' : 'Upload'}</button>
       </form>
       <Table rows={docs} cols={[{ h: 'Type', v: r => r.doctype.replace(/_/g, ' ') }, { h: 'Status', v: r => <Pill text={r.status} tone={toneFor(r.status)} /> },
-        { h: 'Reviewer note', v: r => r.reviewnote || '' }, { h: 'Submitted', v: r => fmtDate(r.createdat) }]} empty="No documents submitted." />
+        { h: 'Reviewer note', v: r => r.reviewnote || '' }, { h: 'Submitted', v: r => fmtDate(r.createdat) },
+        { h: '', v: r => r.hasfile ? <button type="button" className="btn btn-outline btn-sm" onClick={() => sellerApi.kycFile(r.docid).then(openBlob).catch(x => setErr(x.message))}>View</button> : '' }]} empty="No documents submitted." />
     </div>
   </>);
 }
@@ -214,7 +219,8 @@ function Products() {
         <Field label="MRP (₹)"><input className="input" type="number" min="0.01" step="0.01" value={f.mrp} onChange={set('mrp')} /></Field>
         <Field label="Stock"><input className="input" type="number" min="0" value={f.stockQuantity} onChange={set('stockQuantity')} /></Field>
         <div style={{ gridColumn: '1/-1' }}><Field label="Description"><textarea className="input" rows={3} value={f.description} onChange={set('description')} /></Field></div>
-        <div style={{ gridColumn: '1/-1' }}><Field label="Image links (https, one per line)"><textarea className="input" rows={2} value={f.imageUrls} onChange={set('imageUrls')} /></Field></div>
+        <div style={{ gridColumn: '1/-1' }}><Field label="Product photos" hint="Upload a photo, or paste image links (one per line)."><textarea className="input" rows={2} value={f.imageUrls} onChange={set('imageUrls')} /></Field>
+          <ImageUploadButton upload={sellerApi.productImage} onUploaded={url => setF(x => ({ ...x, imageUrls: x.imageUrls ? x.imageUrls + '\n' + url : url }))} label="Upload a photo" /></div>
         <div style={{ gridColumn: '1/-1', display: 'flex', gap: 8 }}><button className="btn btn-dark">{editing ? 'Save changes' : 'Save draft'}</button>
           {editing && <button type="button" className="btn btn-outline" onClick={() => { setEditing(null); setF(blank); }}>Cancel</button>}</div>
       </form>

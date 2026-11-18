@@ -38,6 +38,8 @@ const AdminSellers   = lazy(() => import('./pages/admin/Sellers.jsx'));
 const AdminReports   = lazy(() => import('./pages/admin/Reports.jsx'));
 const AdminReturns   = lazy(() => import('./pages/admin/Returns.jsx'));
 const AdminSpecs     = lazy(() => import('./pages/admin/Specs.jsx'));
+const AdminCod       = lazy(() => import('./pages/admin/Cod.jsx'));
+const AdminFraud     = lazy(() => import('./pages/admin/Fraud.jsx'));
 const SellerPortal   = lazy(() => import('./pages/seller/SellerPortal.jsx'));
 
 function RequireAuth({ children }) {
@@ -120,6 +122,8 @@ export default function App() {
               <Route path="reports"   element={<AdminReports />} />
               <Route path="returns"   element={<AdminReturns />} />
               <Route path="specs"     element={<AdminSpecs />} />
+              <Route path="cod"       element={<AdminCod />} />
+              <Route path="fraud"     element={<AdminFraud />} />
             </Route>
 
             <Route path="/legal/terms"   element={<Terms />} />

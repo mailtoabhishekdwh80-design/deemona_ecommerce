@@ -20,6 +20,7 @@ const bcrypt = require('bcryptjs');
 const { body, param, query: q } = require('express-validator');
 const { query } = require('../services/sql');
 const { ok, fail, wrap, validate, authenticate, adminOnly, limiters, toInt, paginate } = require('../middleware');
+const files = require('../services/fileStore');
 
 const SELLER_SECRET = process.env.SELLER_JWT_SECRET || ((process.env.JWT_SECRET || 'deemona-change-in-production') + ':seller');
 const SELLER_TTL = process.env.SELLER_JWT_TTL || '12h';
@@ -121,6 +122,7 @@ router.post('/me/kyc', authenticateSeller,
   [body('docType').isIn(['pan', 'gst_certificate', 'business_registration', 'bank_proof', 'address_proof', 'brand_authorization']),
    body('docUrl').isURL({ protocols: ['https'], require_protocol: true })], validate,
   wrap(async (req, res) => {
+    if (process.env.KYC_ALLOW_LINKS === 'false') return fail(res, 'Please upload the document file instead of a link', 410);
     const d = await one('INSERT INTO seller_kyc_documents(sellerid,doctype,docurl) VALUES($1,$2,$3) RETURNING *',
       [req.seller.sellerid, req.body.docType, req.body.docUrl]);
     if (req.seller.status === 'pending' && await kycComplete(req.seller.sellerid, false)) {
@@ -130,7 +132,42 @@ router.post('/me/kyc', authenticateSeller,
   }));
 
 router.get('/me/kyc', authenticateSeller, wrap(async (req, res) =>
-  ok(res, await query('SELECT docid,doctype,docurl,status,reviewnote,createdat FROM seller_kyc_documents WHERE sellerid=$1 ORDER BY createdat DESC', [req.seller.sellerid]))));
+  ok(res, await query('SELECT docid,doctype,docurl,(fileid IS NOT NULL) AS hasfile,status,reviewnote,createdat FROM seller_kyc_documents WHERE sellerid=$1 ORDER BY createdat DESC', [req.seller.sellerid]))));
+
+// Upload a KYC document as a file (stored encrypted and private). This replaces pasting links.
+router.post('/me/kyc/upload', limiters.write, authenticateSeller, files.receiveSafe('kyc'),
+  [body('docType').isIn(['pan', 'gst_certificate', 'business_registration', 'bank_proof', 'address_proof', 'brand_authorization'])], validate,
+  wrap(async (req, res) => {
+    // At most 3 live (not rejected) uploads per document type, so a seller cannot fill the database.
+    const live = (await one("SELECT COUNT(*)::int AS n FROM seller_kyc_documents WHERE sellerid=$1 AND doctype=$2 AND status <> 'rejected'", [req.seller.sellerid, req.body.docType])).n;
+    if (live >= 3) return fail(res, 'You already have 3 documents of this type under review. Wait for a decision before adding more.', 409);
+    let saved;
+    try { saved = await files.save({ kind: 'kyc', ownertype: 'seller', ownerid: req.seller.sellerid, file: req.file }); }
+    catch (e) { return fail(res, e.message, e.status || 500); }
+    const d = await one('INSERT INTO seller_kyc_documents(sellerid,doctype,docurl,fileid) VALUES($1,$2,$3,$4) RETURNING docid,doctype,status,createdat',
+      [req.seller.sellerid, req.body.docType, `private-file:${saved.fileid}`, saved.fileid]);
+    if (req.seller.status === 'pending' && await kycComplete(req.seller.sellerid, false)) {
+      await query("UPDATE sellers SET status='under_review', updatedat=NOW() WHERE sellerid=$1 AND status='pending'", [req.seller.sellerid]);
+    }
+    ok(res, d, 201);
+  }));
+
+// A seller can open only their own documents.
+router.get('/me/kyc/:docId/file', authenticateSeller, [param('docId').isInt()], validate, wrap(async (req, res) => {
+  const d = await one('SELECT fileid FROM seller_kyc_documents WHERE docid=$1 AND sellerid=$2 AND fileid IS NOT NULL', [toInt(req.params.docId), req.seller.sellerid]);
+  const f = d && await files.load(d.fileid);
+  if (!f) return fail(res, 'Document not found', 404);
+  files.logAccess(d.fileid, 'seller', req.seller.sellerid, req.ip);
+  files.sendFile(res, f, { download: true });
+}));
+
+// Product image for a seller listing (public once used, like any product image).
+router.post('/me/product-image', limiters.write, authenticateSeller, files.receiveSafe('product_image'), wrap(async (req, res) => {
+  try {
+    const saved = await files.save({ kind: 'product_image', ownertype: 'seller', ownerid: req.seller.sellerid, file: req.file });
+    ok(res, { fileid: saved.fileid, url: require('./files').imageUrl(req, saved.fileid), sizebytes: saved.sizebytes }, 201);
+  } catch (e) { fail(res, e.message, e.status || 500); }
+}));
 
 // ═══════════════ SELLER: PRODUCT ONBOARDING ═══════════════
 // Policy: drafts/rejected listings are editable; once approved the price is
@@ -259,8 +296,17 @@ router.get('/admin/sellers', authenticate, adminOnly, wrap(async (req, res) => {
 router.get('/admin/sellers/:id', authenticate, adminOnly, [param('id').isInt()], validate, wrap(async (req, res) => {
   const s = await one('SELECT * FROM sellers WHERE sellerid=$1', [toInt(req.params.id)]);
   if (!s) return fail(res, 'Seller not found', 404);
-  const docs = await query('SELECT * FROM seller_kyc_documents WHERE sellerid=$1 ORDER BY createdat', [s.sellerid]);
+  const docs = await query('SELECT docid,sellerid,doctype,docurl,(fileid IS NOT NULL) AS hasfile,status,reviewnote,reviewedby,reviewedat,createdat FROM seller_kyc_documents WHERE sellerid=$1 ORDER BY createdat', [s.sellerid]);
   ok(res, { seller: publicSeller(s, { full: true }), kycDocuments: docs });
+}));
+
+// Admin: open a seller's KYC file. Admin/super_admin only, never cached, and every view is logged.
+router.get('/admin/kyc/:docId/file', authenticate, financeAdmin, [param('docId').isInt()], validate, wrap(async (req, res) => {
+  const d = await one('SELECT fileid FROM seller_kyc_documents WHERE docid=$1 AND fileid IS NOT NULL', [toInt(req.params.docId)]);
+  const f = d && await files.load(d.fileid);
+  if (!f) return fail(res, 'Document file not found', 404);
+  files.logAccess(d.fileid, 'admin', req.user.id, req.ip);
+  files.sendFile(res, f, { download: false });
 }));
 
 router.post('/admin/sellers/:id/kyc/:docId', authenticate, adminOnly,
@@ -339,6 +385,23 @@ router.post('/admin/commission-rules', authenticate, financeAdmin,
     ok(res, await one('INSERT INTO commission_rules(categoryid,sellerid,ratepercent) VALUES($1,$2,$3) RETURNING *',
       [categoryId ?? null, sellerId ?? null, ratePercent]), 201);
   }));
+
+// Which rate would apply to this seller/category right now (seller rule > category rule > platform default)?
+router.get('/admin/commission-rules/effective', authenticate, adminOnly, wrap(async (req, res) => {
+  const cat = req.query.categoryId ? parseInt(req.query.categoryId, 10) : null;
+  const sel = req.query.sellerId ? parseInt(req.query.sellerId, 10) : null;
+  const rate = await resolveRate(Number.isInteger(sel) ? sel : null, Number.isInteger(cat) ? cat : null);
+  ok(res, { categoryId: cat, sellerId: sel, ratePercent: rate, note: rate === null ? 'No rule applies: earnings would be recorded as unrated.' : undefined });
+}));
+
+// Stop using a rule. The platform-wide default cannot be removed (change it instead), or new earnings would have no rate.
+router.delete('/admin/commission-rules/:id', authenticate, financeAdmin, [param('id').isInt()], validate, wrap(async (req, res) => {
+  const rule = await one('SELECT ruleid, categoryid, sellerid FROM commission_rules WHERE ruleid=$1 AND active', [parseInt(req.params.id, 10)]);
+  if (!rule) return fail(res, 'Rule not found', 404);
+  if (rule.categoryid === null && rule.sellerid === null) return fail(res, 'The platform default rule cannot be removed. Set a new default rate instead.', 400);
+  await query('UPDATE commission_rules SET active=false WHERE ruleid=$1', [rule.ruleid]);
+  ok(res, { message: 'Rule removed. Future earnings use the next rule that applies.' });
+}));
 
 async function resolveRate(sellerid, categoryid) {
   const r = await one(

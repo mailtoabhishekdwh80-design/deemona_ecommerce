@@ -49,6 +49,12 @@ export const sellerApi = {
   saveProfile: body => s.put('/me/profile', body),
   kycList:   ()   => s.get('/me/kyc'),
   kycAdd:    body => s.post('/me/kyc', body),
+  // KYC document as a file (stored encrypted, private)
+  kycUpload: (docType, file) => { const f = new FormData(); f.append('docType', docType); f.append('file', file);
+    return s.post('/me/kyc/upload', f, { headers: { 'Content-Type': 'multipart/form-data' } }); },
+  kycFile:   docId => s.get(`/me/kyc/${docId}/file`, { responseType: 'blob' }),
+  productImage: file => { const f = new FormData(); f.append('file', file);
+    return s.post('/me/product-image', f, { headers: { 'Content-Type': 'multipart/form-data' } }); },
   products:  ()   => s.get('/me/products', { params: { limit: 100 } }),
   createProduct: body => s.post('/me/products', body),
   updateProduct: (id, body) => s.put(`/me/products/${id}`, body),
@@ -66,6 +72,8 @@ export const adminSellerApi = {
   sellers:   status => a.get('/admin/sellers', { params: { status: status || undefined, limit: 100 } }),
   seller:    id => a.get(`/admin/sellers/${id}`),
   performance: id => a.get(`/admin/sellers/${id}/performance`),
+  // Opens a KYC file with the admin's login (a plain link cannot carry it). Returns a blob.
+  kycFile:   docId => sharedApi.get(`/sellers/admin/kyc/${docId}/file`, { responseType: 'blob' }),
   reviewDoc: (id, docId, decision, note) => a.post(`/admin/sellers/${id}/kyc/${docId}`, { decision, note }),
   setStatus: (id, status, reason) => a.post(`/admin/sellers/${id}/status`, { status, reason }),
   listings:  status => a.get('/admin/products', { params: { status, limit: 100 } }),
@@ -73,6 +81,8 @@ export const adminSellerApi = {
   rejectListing:  (id, reason) => a.post(`/admin/products/${id}/reject`, { reason }),
   rules:     () => a.get('/admin/commission-rules'),
   addRule:   body => a.post('/admin/commission-rules', body),
+  removeRule: id => a.delete(`/admin/commission-rules/${id}`),
+  effectiveRate: params => a.get('/admin/commission-rules/effective', { params }),
   accrue:    () => a.post('/admin/ledger/accrue'),
   settlements: () => a.get('/admin/settlements'),
   createSettlement: body => a.post('/admin/settlements', body),
@@ -80,3 +90,11 @@ export const adminSellerApi = {
   markPaid:  (id, payoutReference) => a.post(`/admin/settlements/${id}/mark-paid`, { payoutReference }),
   cancelSettlement: id => a.post(`/admin/settlements/${id}/cancel`),
 };
+
+// Show a downloaded file (a Blob) in a new tab, then free it.
+export function openBlob(blob) {
+  const url = URL.createObjectURL(blob);
+  const w = window.open(url, '_blank', 'noopener');
+  if (!w) { const a = document.createElement('a'); a.href = url; a.download = 'document'; a.click(); }
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}

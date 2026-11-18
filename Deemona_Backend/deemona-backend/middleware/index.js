@@ -26,15 +26,23 @@ const validate = (req, res, next) => {
 };
 
 // ── AUTH ───────────────────────────────────────────────────
-const authenticate = (req, res, next) => {
+// Also rejects tokens revoked at logout (tokendenylist). If the lookup itself fails we accept the token
+// rather than lock everyone out, but we log it.
+const authenticate = async (req, res, next) => {
   const h = req.headers['authorization'];
   if (!h?.startsWith('Bearer ')) return fail(res, 'Bearer token required', 401);
-  try {
-    req.user = jwt.verify(h.slice(7), JWT);
-    next();
-  } catch {
-    fail(res, 'Invalid or expired token', 401);
+  let payload;
+  try { payload = jwt.verify(h.slice(7), JWT); }
+  catch { return fail(res, 'Invalid or expired token', 401); }
+  if (payload.jti) {
+    try {
+      const { query } = require('../services/sql');
+      const hit = await query('SELECT 1 AS x FROM tokendenylist WHERE jti=? AND expiresat > NOW()', [payload.jti]);
+      if (hit.length) return fail(res, 'Token has been revoked', 401);
+    } catch (e) { console.error('[auth] denylist check failed (token accepted):', e.message); }
   }
+  req.user = payload;
+  next();
 };
 
 const adminOnly = (req, res, next) => {

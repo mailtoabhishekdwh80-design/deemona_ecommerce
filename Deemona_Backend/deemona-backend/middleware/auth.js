@@ -30,7 +30,7 @@ async function saveRefreshToken(userID, userType, token, req) {
 async function denylistToken(jti, expiresAt) {
   if (!jti) return;
   await pool.execute(
-    'INSERT INTO TokenDenylist(JTI,ExpiresAt) VALUES(?,?)',
+    'INSERT INTO TokenDenylist(JTI,ExpiresAt) VALUES(?,?) ON CONFLICT (JTI) DO NOTHING',
     [jti, new Date(expiresAt * 1000)]
   );
 }
@@ -45,7 +45,7 @@ async function isTokenDenylisted(jti) {
     );
     const actualRows = Array.isArray(rows[0]) ? rows[0] : rows;
     return actualRows.length > 0;
-  } catch { return false; }
+  } catch (e) { console.error('[auth] denylist check failed (token accepted):', e.message); return false; }
 }
 
 // Middleware: verify JWT access token

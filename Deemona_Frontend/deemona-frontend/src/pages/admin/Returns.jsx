@@ -31,6 +31,7 @@ function Detail({ id, onClose, onChanged }) {
   const [ref, setRef] = useState('');
   const [restock, setRestock] = useState(true);
   const [msg, setMsg] = useState('');
+  const [pk, setPk] = useState({ date: '', slot: '', carrier: '', tracking: '', address: '' });
 
   const load = useCallback(async () => {
     const x = await returnsApi.adminDetail(id).catch(e => { toast(e.message, 'error'); return null; });
@@ -83,6 +84,34 @@ function Detail({ id, onClose, onChanged }) {
           <Btn kind="danger" disabled={busy || !note.trim()} onClick={() => window.confirm(d.status === 'disputed' ? 'This rejection is final. Continue?' : 'Reject this request?') && run(() => returnsApi.decide(d.returnid, 'reject', note.trim()), 'Rejected')}>
             {d.status === 'disputed' ? 'Reject (final)' : 'Reject'}</Btn>
         </div>
+      </Section>}
+
+      {d.status === 'approved' && <Section title="Pickup">
+        {d.pickupstatus && d.pickupstatus !== 'none' && <div style={{ fontSize: 13, marginBottom: 10, lineHeight: 1.6 }}>
+          <b style={{ color: d.pickupstatus === 'picked_up' ? C.green : d.pickupstatus === 'failed' ? C.red : C.amber }}>{{ scheduled: 'Scheduled', picked_up: 'Picked up', failed: 'Last attempt failed', cancelled: 'Cancelled' }[d.pickupstatus]}</b>
+          {d.pickupdate && <> · {new Date(d.pickupdate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}{d.pickupslot ? ` (${d.pickupslot})` : ''}</>}
+          {d.pickupcarrier && <> · {d.pickupcarrier}</>}{d.pickuptracking && <> · tracking {d.pickuptracking}</>}
+          {d.pickupattempts > 0 && <> · {d.pickupattempts} failed attempt{d.pickupattempts > 1 ? 's' : ''}</>}
+          {d.pickupaddress && <div style={{ color: C.muted }}>From: {d.pickupaddress}</div>}
+          {d.pickupattempts >= 3 && d.pickupstatus === 'failed' && <div style={{ color: C.amber }}>Several attempts failed. Consider asking the customer to send the item themselves.</div>}
+        </div>}
+        {d.pickupstatus === 'scheduled' && <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+          <Btn kind="primary" disabled={busy} onClick={() => run(() => returnsApi.pickupStatus(d.returnid, 'picked_up'), 'Marked as picked up')}>Picked up</Btn>
+          <Btn disabled={busy} onClick={() => { const n = window.prompt('Why did the pickup fail?'); if (n && n.trim()) run(() => returnsApi.pickupStatus(d.returnid, 'failed', n.trim()), 'Attempt recorded'); }}>Attempt failed</Btn>
+          <Btn kind="danger" disabled={busy} onClick={() => window.confirm('Cancel this pickup?') && run(() => returnsApi.pickupStatus(d.returnid, 'cancelled', 'Cancelled by admin'), 'Pickup cancelled')}>Cancel pickup</Btn>
+        </div>}
+        {d.pickupstatus !== 'picked_up' && <>
+          <div style={{ color: C.muted, fontSize: 12, marginBottom: 8 }}>Book the pickup with your courier first, then record it here. The customer sees the date and tracking number.</div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <input style={{ ...input, width: 150 }} type="date" min={new Date().toISOString().slice(0, 10)} value={pk.date} onChange={e => setPk({ ...pk, date: e.target.value })} aria-label="Pickup date" />
+            <input style={{ ...input, width: 130 }} placeholder="Slot (10am–1pm)" value={pk.slot} onChange={e => setPk({ ...pk, slot: e.target.value })} maxLength={40} />
+            <input style={{ ...input, width: 140 }} placeholder="Courier" value={pk.carrier} onChange={e => setPk({ ...pk, carrier: e.target.value })} maxLength={100} />
+            <input style={{ ...input, width: 150 }} placeholder="Tracking no." value={pk.tracking} onChange={e => setPk({ ...pk, tracking: e.target.value })} maxLength={100} />
+          </div>
+          <input style={{ ...input, marginTop: 8 }} placeholder="Pickup address (leave empty to use the order's address)" value={pk.address} onChange={e => setPk({ ...pk, address: e.target.value })} maxLength={500} />
+          <div style={{ marginTop: 8 }}><Btn kind="primary" disabled={busy || !pk.date} onClick={() => run(() => returnsApi.schedulePickup(d.returnid, { date: pk.date, slot: pk.slot || undefined, carrier: pk.carrier || undefined, tracking: pk.tracking || undefined, address: pk.address || undefined }), d.pickupstatus === 'scheduled' ? 'Pickup rescheduled' : 'Pickup scheduled')}>
+            {d.pickupstatus === 'scheduled' ? 'Reschedule pickup' : 'Schedule pickup'}</Btn></div>
+        </>}
       </Section>}
 
       {(d.status === 'approved' || (d.status === 'refunded' && !d.events.some(e => e.status === 'received'))) && <Section title="Goods back with us?">

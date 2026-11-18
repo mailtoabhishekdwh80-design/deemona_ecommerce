@@ -466,7 +466,10 @@ router.post('/orders', authenticate,
       );
 
       await conn.commit();
-      
+
+      // Risk scoring runs after the order is safely saved and can never fail or slow the checkout.
+      require('../services/fraud').assessOrder(orderID).catch(err => console.error('[fraud] scoring failed for order', orderID, err.message));
+
       ok(res, { 
         orderID, 
         totalAmount: total, 
@@ -682,4 +685,6 @@ router.patch('/payments/:id/status', authenticate, adminOnly, [param('id').isInt
   })
 );
 
+router.cancelOrder = cancelOrder;   // used by the fraud review (block = cancel)
+router.PRE_SHIPMENT = PRE_SHIPMENT;
 module.exports = router;

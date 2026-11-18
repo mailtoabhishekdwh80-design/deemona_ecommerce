@@ -61,6 +61,9 @@ function RequestCard({ r, onChanged }) {
           <div style={{ fontSize: 13, color: '#565959', marginTop: 4 }}>
             {RETURN_REASONS[r.reason]} · {r.items.map(i => `${i.name} × ${i.quantity}`).join(', ')}
           </div>
+          {r.status === 'approved' && r.pickupstatus === 'scheduled' && <div style={{ fontSize: 13, color: '#0b57d0', marginTop: 4 }}>
+            Pickup on {new Date(r.pickupdate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' })}{r.pickupslot ? ` (${r.pickupslot})` : ''}{r.pickupcarrier ? ` · ${r.pickupcarrier}` : ''}{r.pickuptracking ? ` · tracking ${r.pickuptracking}` : ''}. Please keep the item packed.</div>}
+          {r.status === 'approved' && r.pickupstatus === 'picked_up' && <div style={{ fontSize: 13, color: '#137333', marginTop: 4 }}>Picked up. We will refund once it reaches us.</div>}
           {r.status === 'refunded' && <div style={{ fontSize: 13, color: '#137333', marginTop: 4 }}>Refunded {inr(r.refundamount)}{r.refundreference ? ` (ref ${r.refundreference})` : ''}</div>}
           {['rejected', 'rejected_final'].includes(r.status) && r.decisionnote && <div style={{ fontSize: 13, color: '#c5221f', marginTop: 4 }}>Reason: {r.decisionnote}</div>}
         </div>
@@ -70,6 +73,7 @@ function RequestCard({ r, onChanged }) {
       {open && (
         <div style={{ marginTop: 12 }}>
           {!detail ? <div style={{ color: '#565959' }}>Loading…</div> : <Thread events={detail.events} />}
+          {r.status === 'approved' && r.pickupstatus !== 'picked_up' && <PickupAddress r={r} onChanged={() => { load(); onChanged(); }} />}
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
             {r.status !== 'cancelled' && <button style={btn(false)} onClick={() => setMode(mode === 'message' ? null : 'message')}>Send a message</button>}
             {r.status === 'rejected' && <button style={btn(false)} onClick={() => setMode(mode === 'escalate' ? null : 'escalate')}>Disagree? Escalate</button>}
@@ -133,6 +137,28 @@ function NewRequest({ orderId, elig, onDone, onClose }) {
         <button style={btn(true)} disabled={busy || !picked.length || (reason === 'other' && !description.trim())} onClick={submit}>{busy ? 'Sending…' : 'Submit request'}</button>
         <button style={btn(false)} onClick={onClose}>Close</button>
       </div>
+    </div>
+  );
+}
+
+// The customer can correct where the courier should collect the item, until it has been picked up.
+function PickupAddress({ r, onChanged }) {
+  const { add: toast } = useToast();
+  const [edit, setEdit] = useState(false);
+  const [addr, setAddr] = useState(r.pickupaddress || '');
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    try { await returnsApi.pickupAddress(r.returnid, addr.trim()); toast('Pickup address updated', 'success'); setEdit(false); onChanged(); }
+    catch (e) { toast(e.message, 'error'); } finally { setBusy(false); }
+  };
+  return (
+    <div style={{ marginTop: 10, fontSize: 13 }}>
+      <div style={{ color: '#565959' }}>Pickup address: {r.pickupaddress || 'the delivery address of the order'}{!edit && <button style={{ ...btn(false), marginLeft: 8 }} onClick={() => setEdit(true)}>Change</button>}</div>
+      {edit && <div style={{ marginTop: 6 }}>
+        <textarea rows={2} style={field} value={addr} onChange={e => setAddr(e.target.value)} maxLength={500} placeholder="Full address with pincode" />
+        <div style={{ display: 'flex', gap: 8, marginTop: 6 }}><button style={btn(true)} disabled={busy || addr.trim().length < 10} onClick={save}>Save address</button><button style={btn(false)} onClick={() => setEdit(false)}>Cancel</button></div>
+      </div>}
     </div>
   );
 }

@@ -1,5 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { Products, Categories } from '../../api/index.js';
+import ImageUploadButton from '../../components/ImageUploadButton.jsx';
+import { uploadApi } from '../../api/opsApi.js';
 import { useToast } from '../../context/ToastContext.jsx';
 import Spinner from '../../components/Spinner.jsx';
 
@@ -30,6 +32,7 @@ export default function AdminProducts() {
   const [form,       setForm]       = useState(EMPTY);
   const [saving,     setSaving]     = useState(false);
   const [search,     setSearch]     = useState('');
+  const [view,       setView]       = useState('');   // '' = live in store, 'inactive' = switched off, 'all' = everything
   const [page,       setPage]       = useState(1);
   const [total,      setTotal]      = useState(0);
   const LIMIT = 50;
@@ -38,7 +41,7 @@ export default function AdminProducts() {
     setLoading(true);
     try {
       const [p, c] = await Promise.all([
-        Products.list({ page, limit: LIMIT, search: search || undefined, sort: 'newest' }),
+        Products.list({ page, limit: LIMIT, search: search || undefined, sort: 'newest', status: view || undefined }),
         Categories.list(),
       ]);
       const rawP = p.data?.products || [];
@@ -48,15 +51,20 @@ export default function AdminProducts() {
       setCategories(Array.isArray(rawC[0]) ? rawC[0] : rawC);
     } catch(err) { console.error('Products load error:', err); toast('Failed to load products: ' + (err?.message || err?.error || JSON.stringify(err)), 'error'); }
     finally { setLoading(false); }
-  }, [page, search]);
+  }, [page, search, view]);
 
   useEffect(() => { load(); }, [load]);
 
   const openCreate = () => { setForm(EMPTY); setEditing(null); setModal('create'); };
+  // Existing values go into the form's own (PascalCase) fields. Cost price, reorder level, weight and tags are not in the
+  // list data, so they start empty and are only sent if the admin types something.
+  const [orig, setOrig] = useState(null);
   const openEdit = p => {
     let imageURL = '';
     try { const arr = typeof p.imageurls === 'string' ? JSON.parse(p.imageurls) : p.imageurls; imageURL = Array.isArray(arr) ? arr[0] || '' : ''; } catch {}
-    setForm({ ...p, IsFeatured: !!p.isfeatured, ImageURL: imageURL });
+    const f = { ...EMPTY, Name: p.name || '', Description: p.description || '', SKU: p.sku || '', Brand: p.brand || '', CategoryID: p.categoryid ?? '',
+      Price: p.price ?? '', MRP: p.mrp ?? '', CostPrice: '', StockQuantity: p.stockquantity ?? '', ReorderLevel: '', Tags: '', Weight: '', IsFeatured: !!p.isfeatured, ImageURL: imageURL };
+    setForm(f); setOrig(f);
     setEditing(p.productid); setModal('edit');
   };
   const closeModal = () => { setModal(null); setEditing(null); };
@@ -64,17 +72,16 @@ export default function AdminProducts() {
   const handleSave = async e => {
     e.preventDefault(); setSaving(true);
     try {
-      const payload = {
-        ...form,
-        Price:         parseFloat(form.Price),
-        MRP:           parseFloat(form.MRP),
-        CostPrice:     parseFloat(form.CostPrice),
-        StockQuantity: parseInt(form.StockQuantity),
-        ReorderLevel:  parseInt(form.ReorderLevel),
-        CategoryID:    parseInt(form.CategoryID),
-        Weight:        form.Weight ? parseFloat(form.Weight) : undefined,
-        ImageURLs:     form.ImageURL ? JSON.stringify([form.ImageURL]) : undefined,
-      };
+      // When editing, send only what the admin changed, so fields the form cannot show are never overwritten.
+      const f = editing ? Object.fromEntries(Object.keys(form).filter(k => form[k] !== orig?.[k]).map(k => [k, form[k]])) : form;
+      const dec = v => { const n = parseFloat(v); return Number.isFinite(n) ? n : undefined; };
+      const int = v => { const n = parseInt(v, 10); return Number.isFinite(n) ? n : undefined; };
+      const payload = {};
+      for (const k of ['Name', 'Description', 'SKU', 'Brand', 'Tags']) if (k in f) payload[k] = f[k];
+      for (const k of ['Price', 'MRP', 'CostPrice', 'Weight']) if (k in f) payload[k] = dec(f[k]);
+      for (const k of ['StockQuantity', 'ReorderLevel', 'CategoryID']) if (k in f) payload[k] = int(f[k]);
+      if ('IsFeatured' in f) payload.IsFeatured = !!f.IsFeatured;
+      if ('ImageURL' in f && f.ImageURL) payload.ImageURLs = JSON.stringify([f.ImageURL]);
       if (editing) {
         await Products.update(editing, payload);
         toast('Product updated', 'success');
@@ -88,9 +95,13 @@ export default function AdminProducts() {
   };
 
   const handleDelete = async id => {
-    if (!confirm('Delete this product?')) return;
-    try { await Products.remove(id); toast('Deleted', 'success'); load(); }
-    catch (e) { toast(e?.error || 'Delete failed', 'error'); }
+    if (!confirm('Switch this product off? It disappears from the store but is kept, and you can bring it back from the Inactive view.')) return;
+    try { await Products.remove(id); toast('Product switched off', 'success'); load(); }
+    catch (e) { toast(e?.error || 'Could not switch off', 'error'); }
+  };
+  const handleRestore = async id => {
+    try { await Products.update(id, { isActive: true }); toast('Product is live again', 'success'); load(); }
+    catch (e) { toast(e?.error || 'Could not restore', 'error'); }
   };
 
   const upd = k => e => setForm(f => ({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }));
@@ -100,9 +111,12 @@ export default function AdminProducts() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24, flexWrap: 'wrap', gap: 12 }}>
         <div>
           <h1 style={{ fontFamily: 'var(--display)', fontSize: 28, fontWeight: 700 }}>Products</h1>
-          <p style={{ fontSize: 13, color: 'var(--muted)', marginTop: 2 }}>{total.toLocaleString('en-IN')} total products</p>
+          <p style={{ fontSize: 13, color: 'var(--muted)', marginTop: 2 }}>{total.toLocaleString('en-IN')} {view === 'inactive' ? 'inactive' : view === 'all' ? 'products in total' : 'live products'}</p>
         </div>
         <div style={{ display: 'flex', gap: 10 }}>
+          <select value={view} onChange={e => { setView(e.target.value); setPage(1); }} className="input" style={{ width: 170, fontSize: 13 }} aria-label="Which products to show">
+            <option value="">Live in store</option><option value="inactive">Inactive only</option><option value="all">All (incl. inactive)</option>
+          </select>
           <input value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} className="input" placeholder="Search products…" style={{ width: 220, fontSize: 13 }}/>
           <button onClick={openCreate} style={{ padding: "10px 20px", background: "#F0C14B", color: "#111", border: "none", borderRadius: 8, fontSize: 13, fontWeight: 700, cursor: "pointer", boxShadow: "0 2px 8px rgba(240,193,75,.4)" }}>+ Add Product</button>
         </div>
@@ -150,7 +164,9 @@ export default function AdminProducts() {
                     <td style={{ padding: '12px 16px' }}>
                       <div style={{ display: 'flex', gap: 6 }}>
                         <button onClick={() => openEdit(p)} style={{ padding: "6px 12px", borderRadius: 6, border: "1px solid #d1d5db", background: "#fff", color: "#374151", cursor: "pointer", fontSize: 12, fontWeight: 600 }}>Edit</button>
-                        <button onClick={() => handleDelete(p.productid)} style={{ padding: '6px 12px', borderRadius: 6, border: 'none', background: 'var(--red-l)', color: 'var(--red)', cursor: 'pointer', fontSize: 12, fontWeight: 600 }}>Del</button>
+                        {p.isactive
+                          ? <button onClick={() => handleDelete(p.productid)} style={{ padding: '6px 12px', borderRadius: 6, border: 'none', background: 'var(--red-l)', color: 'var(--red)', cursor: 'pointer', fontSize: 12, fontWeight: 600 }}>Switch off</button>
+                          : <button onClick={() => handleRestore(p.productid)} style={{ padding: '6px 12px', borderRadius: 6, border: 'none', background: 'var(--green-l)', color: 'var(--green)', cursor: 'pointer', fontSize: 12, fontWeight: 600 }}>Restore</button>}
                       </div>
                     </td>
                   </tr>
@@ -212,7 +228,8 @@ export default function AdminProducts() {
 
               {/* Image URL */}
               <div style={{ marginTop: 8 }}>
-                <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '.06em', display: 'block', marginBottom: 6 }}>Product Image URL</label>
+                <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '.06em', display: 'block', marginBottom: 6 }}>Product Image</label>
+                <div style={{ marginBottom: 8 }}><ImageUploadButton upload={uploadApi.productImage} onUploaded={url => setForm(f => ({ ...f, ImageURL: url }))} /> <span style={{ fontSize: 11, color: 'var(--muted)' }}>or paste a link below</span></div>
                 <input
                   type="url"
                   placeholder="https://images.unsplash.com/photo-xxx?w=600"
