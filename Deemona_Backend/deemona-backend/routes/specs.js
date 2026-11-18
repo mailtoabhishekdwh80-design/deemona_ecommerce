@@ -42,10 +42,18 @@ router.get('/review', wrap(async (req, res) => {
   if (req.query.q) { params.push(`%${String(req.query.q).slice(0, 80)}%`); where.push(`(p.name ILIKE $${params.length} OR p.brand ILIKE $${params.length})`); }
   const base = `FROM products p LEFT JOIN categories c ON c.categoryid=p.categoryid WHERE ${where.join(' AND ')}`;
   const counts = (await query("SELECT COUNT(*) FILTER (WHERE specsstatus='ai')::int AS ai, COUNT(*) FILTER (WHERE specsstatus='verified')::int AS verified, COUNT(*) FILTER (WHERE specs IS NULL OR specs='{}'::jsonb)::int AS none FROM products"))[0];
-  let rows = await query(`SELECT p.productid, p.name, p.brand, p.description, p.specs, p.specsstatus, c.categoryname ${base} ORDER BY p.productid LIMIT ${Number(limit)} OFFSET ${Number(offset)}`, params);
-  rows = rows.map(withTrust).map(({ description, ...r }) => r);
-  if (status === 'check') rows = rows.filter(r => r.trust.level === 'check');   // page-level filter: ungrounded values are computed, not stored
-  const total = (await query(`SELECT COUNT(*)::int AS n ${base}`, params))[0].n;
+  const cols = 'p.productid, p.name, p.brand, p.description, p.specs, p.specsstatus, c.categoryname';
+  let rows, total;
+  if (status === 'check') {
+    // "Needs checking" is computed (values not found in the product text), so filter everything first, then page.
+    const all = (await query(`SELECT ${cols} ${base} ORDER BY p.productid`, params)).map(withTrust).filter(r => r.trust.level === 'check');
+    total = all.length;
+    rows = all.slice(offset, offset + limit);
+  } else {
+    rows = (await query(`SELECT ${cols} ${base} ORDER BY p.productid LIMIT ${Number(limit)} OFFSET ${Number(offset)}`, params)).map(withTrust);
+    total = (await query(`SELECT COUNT(*)::int AS n ${base}`, params))[0].n;
+  }
+  rows = rows.map(({ description, ...r }) => r);
   ok(res, { products: rows, counts, pagination: { total, page, limit, pages: Math.ceil(total / limit) } });
 }));
 
