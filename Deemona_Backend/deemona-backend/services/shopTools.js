@@ -134,6 +134,20 @@ const TOOLS = [
 ];
 
 // ── Implementations ───────────────────────────────────────────────────────
+// Shoppers and listings use different words for the same thing ("fridge" / "refrigerator"), and plurals.
+const SYNONYMS = [
+  ['fridge', 'refrigerator', 'refrigerators', 'refrigeration'], ['tv', 'television', 'televisions'],
+  ['phone', 'smartphone', 'mobile', 'mobiles'], ['laptop', 'notebook'], ['earphones', 'earbuds', 'headphones'],
+  ['ac', 'air conditioner', 'air conditioning'], ['washer', 'washing machine'], ['cooler', 'air cooler'],
+];
+function variantsOf(word) {
+  const w = word.replace(/[^a-z0-9]/g, '');
+  const stem = w.length > 3 && w.endsWith('s') ? w.slice(0, -1) : w;
+  const set = new Set([w, stem]);
+  for (const group of SYNONYMS) if (group.includes(w) || group.includes(stem)) group.forEach(g => set.add(g));
+  return [...set].filter(Boolean);
+}
+
 async function searchProducts(a = {}) {
   const cols = await specCols();
   const run = async (matchAll, useWords = true) => {
@@ -142,10 +156,12 @@ async function searchProducts(a = {}) {
     const where = [isTrue('p.isactive'), isTrue('p.showpublicly')];
 
     const words = useWords ? String(a.query || '').toLowerCase().split(/\s+/).filter(w => w.length > 1).slice(0, 5) : [];
+    const nameMatches = [];
     const wordConds = words.map(w => {
-      const ph = add(`%${w}%`);
-      return `(p.name ILIKE ${ph} OR p.brand ILIKE ${ph} OR p.tags::text ILIKE ${ph}
-               OR c.categoryname ILIKE ${ph} OR p.description ILIKE ${ph})`;
+      const likes = variantsOf(w).map(v => add(`%${v}%`));
+      nameMatches.push(`(${likes.map(ph => `p.name ILIKE ${ph}`).join(' OR ')})`);
+      return `(${likes.map(ph => `(p.name ILIKE ${ph} OR p.brand ILIKE ${ph} OR p.tags::text ILIKE ${ph}
+               OR c.categoryname ILIKE ${ph} OR p.description ILIKE ${ph})`).join(' OR ')})`;
     });
     if (wordConds.length) where.push(`(${wordConds.join(matchAll ? ' AND ' : ' OR ')})`);
     if (a.category)          where.push(`c.categoryname ILIKE ${add(`%${a.category}%`)}`);
@@ -155,8 +171,7 @@ async function searchProducts(a = {}) {
 
     const limit = Math.min(Math.max(parseInt(a.limit, 10) || 6, 1), 10);
     // Products whose name matches a keyword rank above description-only matches.
-    const nameBoost = words.length
-      ? `(${words.map((_, i) => `p.name ILIKE $${i + 1}`).join(' OR ')}) DESC, ` : '';
+    const nameBoost = nameMatches.length ? `(${nameMatches.join(' OR ')}) DESC, ` : '';
     const { rows } = await pool.query(
       `SELECT ${PRODUCT_COLS}${cols}
        FROM products p LEFT JOIN categories c ON c.categoryid = p.categoryid
