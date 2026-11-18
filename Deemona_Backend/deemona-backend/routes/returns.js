@@ -264,24 +264,31 @@ router.post('/admin/:id/decision', limiters.write, authenticate, adminOnly,
     ok(res, { status: next });
   }));
 
-// goods are back with us (optionally put them back in stock)
+// goods are back with us (optionally put them back in stock). Allowed after a refund too, since
+// refunding first and receiving later is common; the request then stays "refunded".
 router.post('/admin/:id/receive', limiters.write, authenticate, adminOnly,
   [param('id').isInt(), body('restock').isBoolean(), body('note').optional({ nullable: true }).isString().isLength({ max: 2000 })], validate,
   wrap(async (req, res) => {
     const id = toInt(req.params.id);
     const restock = req.body.restock === true || req.body.restock === 'true';
     const out = await tx(async run => {
-      const [rr] = await run(`UPDATE return_requests SET status='received', restocked=$2, updatedat=NOW()
-                              WHERE returnid=$1 AND status='approved' RETURNING returnid`, [id, restock]);
-      if (!rr) return null;
+      const [rr] = await run('SELECT status FROM return_requests WHERE returnid=$1 FOR UPDATE', [id]);
+      if (!rr || !['approved', 'refunded'].includes(rr.status)) return null;
+      if (rr.status === 'refunded') {
+        const done = await run("SELECT 1 FROM return_events WHERE returnid=$1 AND status='received' LIMIT 1", [id]);
+        if (done.length) return null;
+        await run('UPDATE return_requests SET restocked=$2, updatedat=NOW() WHERE returnid=$1', [id, restock]);
+      } else {
+        await run("UPDATE return_requests SET status='received', restocked=$2, updatedat=NOW() WHERE returnid=$1", [id, restock]);
+      }
       if (restock) await run(
         `UPDATE products p SET stockquantity = p.stockquantity + ri.quantity FROM return_items ri
          WHERE ri.returnid=$1 AND ri.productid=p.productid`, [id]);
       await event(run, id, 'admin', req.user.id, 'status', 'received', (req.body.note || '').trim() || (restock ? 'Received and restocked' : 'Received, not restocked'));
       return true;
     });
-    if (!out) return fail(res, 'Only an approved request can be marked received', 409);
-    ok(res, { status: 'received', restocked: restock });
+    if (!out) return fail(res, 'Only an approved or refunded request that has not been received yet can be marked received', 409);
+    ok(res, { restocked: restock });
   }));
 
 // record the refund (admin / super_admin only)

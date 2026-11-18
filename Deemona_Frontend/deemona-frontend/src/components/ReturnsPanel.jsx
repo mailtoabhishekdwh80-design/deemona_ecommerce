@@ -157,7 +157,7 @@ export default function ReturnsPanel({ orderId, open, onOpenChange }) {
       {open && canNew && <NewRequest orderId={orderId} elig={elig} onClose={() => onOpenChange(false)} onDone={() => { onOpenChange(false); load(); }} />}
       {reqs.map(r => <RequestCard key={r.returnid} r={r} onChanged={load} />)}
       {!open && canNew && <button style={btn(true)} onClick={() => onOpenChange(true)}>↩ Request a return</button>}
-      {!canNew && elig?.why && <div style={{ fontSize: 13, color: '#565959' }}>{elig.why}</div>}
+      {!canNew && elig?.why && !['refunded', 'returned', 'cancelled'].includes(elig.orderStatus) && <div style={{ fontSize: 13, color: '#565959' }}>{elig.why}</div>}
     </div>
   );
 }

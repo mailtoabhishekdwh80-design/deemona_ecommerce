@@ -85,7 +85,7 @@ function Detail({ id, onClose, onChanged }) {
         </div>
       </Section>}
 
-      {d.status === 'approved' && <Section title="Goods back with us?">
+      {(d.status === 'approved' || (d.status === 'refunded' && !d.events.some(e => e.status === 'received'))) && <Section title="Goods back with us?">
         <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8, fontSize: 13 }}>
           <input type="checkbox" checked={restock} onChange={e => setRestock(e.target.checked)} /> Put the items back in stock (tick only if they are resellable)</label>
         <Btn disabled={busy} onClick={() => run(() => returnsApi.receive(d.returnid, restock), restock ? 'Received and restocked' : 'Received')}>Mark as received</Btn>
