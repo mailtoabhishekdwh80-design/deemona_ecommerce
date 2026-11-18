@@ -3,6 +3,7 @@
 // cannot invent products, prices or stock.
 'use strict';
 const { query, isTrue, hasSpecs } = require('./sql');
+const { trustOf, hasStatus } = require('./specTrust');
 const pool = { query: async (sql, params) => ({ rows: await query(sql, params) }) };
 
 const num = v => (v == null ? null : Number(v));
@@ -28,11 +29,33 @@ const shape = (r, long = false) => ({
   inStock: Number(r.stockquantity) > 0,
   image: firstImage(r.imageurls),
   description: r.description ? String(r.description).slice(0, long ? 1200 : 240) : null,
-  ...(long ? { weight: r.weight || null, dimensions: r.dimensions || null, tags: r.tags || null, specs: r.specs || null } : {}),
+  ...specInfo(r, long),
+  ...(long ? { weight: r.weight || null, dimensions: r.dimensions || null, tags: r.tags || null } : {}),
 });
+
+// Specs the assistant may state as fact: verified ones, or ones found in the product's own text.
+// Values that could not be confirmed are withheld (names only) so they are never repeated as facts.
+function specInfo(r, long) {
+  let specs = r.specs;
+  if (typeof specs === 'string') { try { specs = JSON.parse(specs); } catch { specs = null; } }
+  if (!specs || typeof specs !== 'object' || !Object.keys(specs).length) return { specTrust: 'none' };
+  const trust = trustOf({ ...r, specs });
+  const bad = new Set(trust.ungrounded);
+  const ok = Object.fromEntries(Object.entries(specs).filter(([k]) => !bad.has(k)));
+  const pick = long ? ok : Object.fromEntries(Object.entries(ok).slice(0, 6));
+  return {
+    specTrust: trust.level,                               // verified | stated | check
+    specs: pick,
+    ...(bad.size ? { unconfirmedSpecs: [...bad] } : {}),
+  };
+}
 
 const PRODUCT_COLS = `p.productid, p.name, p.brand, p.price, p.mrp, p.averagerating, p.reviewscount,
   p.stockquantity, p.imageurls, p.description, c.categoryname`;
+// Spec columns exist only after migrations phase2 / phase9d; ask for them only when present.
+async function specCols() {
+  return ((await hasSpecs()) ? ', p.specs' : '') + ((await hasSpecs()) && (await hasStatus()) ? ', p.specsstatus' : '');
+}
 
 const SORTS = {
   relevance:  `${isTrue('p.isfeatured')} DESC, p.averagerating DESC NULLS LAST`,
@@ -55,7 +78,17 @@ const TOOLS = [
         max_price: { type: 'number' },
         sort:      { type: 'string', enum: ['relevance', 'price_asc', 'price_desc', 'rating'] },
         limit:     { type: 'integer', minimum: 1, maximum: 10 },
+        include_out_of_stock: { type: 'boolean', description: 'Default false: only products currently in stock are returned. Set true only if the customer asks about unavailable items.' },
       },
+    },
+  },
+  {
+    name: 'get_reviews',
+    description: 'Read what customers say about one product: rating split and the most helpful approved reviews. Use before recommending a product or when asked about quality, durability or problems. Reviews are customer opinions, not facts about the product.',
+    parameters: {
+      type: 'object',
+      properties: { product_id: { type: 'integer' } },
+      required: ['product_id'],
     },
   },
   {
@@ -102,6 +135,7 @@ const TOOLS = [
 
 // ── Implementations ───────────────────────────────────────────────────────
 async function searchProducts(a = {}) {
+  const cols = await specCols();
   const run = async (matchAll, useWords = true) => {
     const params = [];
     const add = v => { params.push(v); return `$${params.length}`; };
@@ -117,13 +151,14 @@ async function searchProducts(a = {}) {
     if (a.category)          where.push(`c.categoryname ILIKE ${add(`%${a.category}%`)}`);
     if (a.min_price != null) where.push(`p.price >= ${add(Number(a.min_price))}`);
     if (a.max_price != null) where.push(`p.price <= ${add(Number(a.max_price))}`);
+    if (!a.include_out_of_stock) where.push('p.stockquantity > 0');
 
     const limit = Math.min(Math.max(parseInt(a.limit, 10) || 6, 1), 10);
     // Products whose name matches a keyword rank above description-only matches.
     const nameBoost = words.length
       ? `(${words.map((_, i) => `p.name ILIKE $${i + 1}`).join(' OR ')}) DESC, ` : '';
     const { rows } = await pool.query(
-      `SELECT ${PRODUCT_COLS}
+      `SELECT ${PRODUCT_COLS}${cols}
        FROM products p LEFT JOIN categories c ON c.categoryid = p.categoryid
        WHERE ${where.join(' AND ')}
        ORDER BY ${nameBoost}${SORTS[a.sort] || SORTS.relevance}
@@ -147,12 +182,31 @@ async function getProducts(ids) {
   const list = (Array.isArray(ids) ? ids : []).map(Number).filter(Number.isInteger).slice(0, 6);
   if (!list.length) return [];
   const { rows } = await pool.query(
-    `SELECT ${PRODUCT_COLS}, p.weight, p.dimensions, p.tags${(await hasSpecs()) ? ', p.specs' : ''}
+    `SELECT ${PRODUCT_COLS}, p.weight, p.dimensions, p.tags${await specCols()}
      FROM products p LEFT JOIN categories c ON c.categoryid = p.categoryid
      WHERE p.productid = ANY($1::int[]) AND ${isTrue('p.isactive')}`,
     [list]
   );
   return rows;
+}
+
+async function getReviews(productId) {
+  const id = Number(productId);
+  if (!Number.isInteger(id)) return { error: 'Invalid product' };
+  const { rows: [p] } = await pool.query(`SELECT name, averagerating, reviewscount FROM products WHERE productid = $1 AND ${isTrue('isactive')}`, [id]);
+  if (!p) return { error: 'Product not found' };
+  const { rows: dist } = await pool.query(
+    `SELECT rating, COUNT(*)::int AS n FROM reviews WHERE productid = $1 AND COALESCE(moderationstatus,'approved') = 'approved' GROUP BY rating ORDER BY rating DESC`, [id]);
+  const { rows: top } = await pool.query(
+    `SELECT rating, comment, COALESCE(verifiedpurchase,false) AS verified FROM reviews
+      WHERE productid = $1 AND COALESCE(moderationstatus,'approved') = 'approved' AND comment IS NOT NULL AND length(trim(comment)) > 0
+      ORDER BY COALESCE(helpfulvotes,0) DESC, reviewdate DESC NULLS LAST LIMIT 5`, [id]);
+  return {
+    product: p.name, averageRating: num(p.averagerating), totalReviews: num(p.reviewscount),
+    ratingSplit: Object.fromEntries(dist.map(d => [`${d.rating}_star`, d.n])),
+    topReviews: top.map(r => ({ rating: r.rating, verifiedPurchase: r.verified, text: String(r.comment).slice(0, 220) })),
+    ...(top.length ? {} : { note: 'No written reviews yet.' }),
+  };
 }
 
 async function listCategories() {
@@ -222,6 +276,8 @@ function createToolRunner({ userId }) {
           return JSON.stringify(await searchProducts(input));
         case 'get_products':
           return JSON.stringify((await getProducts(input.product_ids)).map(r => shape(r, true)));
+        case 'get_reviews':
+          return JSON.stringify(await getReviews(input.product_id));
         case 'list_categories':
           return JSON.stringify(await listCategories());
         case 'show_products': {

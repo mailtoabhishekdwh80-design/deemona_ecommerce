@@ -6,7 +6,7 @@ const router    = require('express').Router();
 const rateLimit = require('express-rate-limit');
 const { authenticate } = require('../middleware');
 const { runChat, aiConfigured } = require('../services/aiAssistant');
-const { takeDailySlot } = require('../services/aiQuota');
+const { takeDailySlot, takeVisitorSlot } = require('../services/aiQuota');
 
 // 15 messages per minute per visitor
 const perVisitor = rateLimit({
@@ -43,6 +43,10 @@ router.post('/chat', perVisitor, optionalAuth, async (req, res) => {
   try {
     if (!aiConfigured()) {
       send('error', { message: 'The assistant is not set up yet.' });
+    } else if (!takeVisitorSlot(req.user?.id ? `u${req.user.id}` : `ip${req.ip}`, Boolean(req.user?.id))) {
+      send('error', { message: req.user?.id
+        ? 'You have reached today\'s assistant limit. Please try again tomorrow.'
+        : 'You have reached today\'s limit for guests. Sign in to keep chatting, or try again tomorrow.' });
     } else if (!takeDailySlot()) {
       send('error', { message: 'The assistant is very busy today. Please try again tomorrow.' });
     } else {

@@ -172,7 +172,7 @@ export default function ChatWidget() {
         if (event === 'status') setStatus(data.text || 'Working…');
         if (event === 'reply') {
           got = true;
-          setMessages(m => [...m, { role: 'assistant', text: data.text, products: data.products || [] }]);
+          setMessages(m => [...m, { role: 'assistant', text: data.text, products: data.products || [], cartChanged: Boolean(data.cartChanged) }]);
           if (data.cartChanged) cart?.fetchCart?.();
         }
         if (event === 'error') {
@@ -243,6 +243,11 @@ export default function ChatWidget() {
                   <Link className="dcw-compare" to={`/compare?ids=${m.products.slice(0, 4).map(p => p.id).join(',')}`}
                     onClick={() => window.innerWidth <= 480 && setOpen(false)}>
                     Compare side by side →
+                  </Link>
+                )}
+                {m.cartChanged && (
+                  <Link className="dcw-compare" to="/checkout" onClick={() => window.innerWidth <= 480 && setOpen(false)}>
+                    Go to checkout →
                   </Link>
                 )}
               </div>
