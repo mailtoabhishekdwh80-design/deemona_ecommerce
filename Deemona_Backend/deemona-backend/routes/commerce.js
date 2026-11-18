@@ -5,6 +5,39 @@ const { body, param } = require('express-validator');
 const pool   = require('../config/db');
 const { ok, fail, wrap, paginate, validate, authenticate, adminOnly, toInt } = require('../middleware');
 
+// ══ ORDER CANCELLATION (shared by the customer and admin routes) ═══════════
+// One transaction: lock the order, check it may still be cancelled, mark it and its open lines cancelled,
+// give the stock back (only for orders that had not shipped yet), and write the status history.
+// Locking the order row makes a double click or two admins cancelling at once release the stock only once.
+const PRE_SHIPMENT = ['pending', 'confirmed', 'processing', 'on_hold'];
+async function cancelOrder({ orderId, customerId = null, allowed, actor, note }) {
+  const conn = await pool.getConnection();
+  const c = conn.getClient();
+  const run = async (sql, params = []) => (await c.query(sql, params)).rows;
+  try {
+    await c.query('BEGIN');
+    await c.query("SET LOCAL lock_timeout = '8s'");
+    const [o] = await run(`SELECT status FROM orders WHERE orderid=$1 ${customerId ? 'AND customerid=$2' : ''} FOR UPDATE`, customerId ? [orderId, customerId] : [orderId]);
+    if (!o) { await c.query('ROLLBACK'); return { error: 'Order not found', code: 404 }; }
+    if (o.status === 'cancelled') { await c.query('ROLLBACK'); return { already: true }; }
+    if (!allowed.includes(o.status)) { await c.query('ROLLBACK'); return { error: `An order that is ${o.status} cannot be cancelled here`, code: 409, status: o.status }; }
+
+    const restock = PRE_SHIPMENT.includes(o.status);
+    const lines = await run(`SELECT productid, quantity FROM orderitems WHERE orderid=$1 AND COALESCE(fulfillmentstatus,'') NOT IN ('cancelled','returned') FOR UPDATE`, [orderId]);
+    await run(`UPDATE orders SET status='cancelled', updatedat=NOW(), notes=COALESCE(notes,'')||' | Cancelled: '||$2 WHERE orderid=$1`, [orderId, note || 'No reason given']);
+    await run(`UPDATE orderitems SET fulfillmentstatus='cancelled' WHERE orderid=$1 AND COALESCE(fulfillmentstatus,'') NOT IN ('cancelled','returned')`, [orderId]);
+    if (restock) for (const l of lines) await run('UPDATE products SET stockquantity = stockquantity + $1 WHERE productid=$2', [l.quantity, l.productid]);
+    const units = lines.reduce((n, l) => n + l.quantity, 0);
+    await run(`INSERT INTO orderstatushistory(orderid,fromstatus,tostatus,changedby,note,changedat) VALUES($1,$2,'cancelled',$3,$4,NOW())`,
+      [orderId, o.status, actor, `${note || 'No reason given'}${restock ? ` (stock restored: ${units} unit${units === 1 ? '' : 's'})` : ' (stock NOT restored: the order had already shipped)'}`]);
+    await c.query('COMMIT');
+    return { cancelled: true, restocked: restock, units, from: o.status };
+  } catch (e) {
+    try { await c.query('ROLLBACK'); } catch { /* connection already gone */ }
+    throw e;
+  } finally { conn.release(); }
+}
+
 // ══ CART ════════════════════════════════════════════════════
 
 router.get('/cart', authenticate, wrap(async (req,res) => {
@@ -458,49 +491,9 @@ router.post('/orders', authenticate,
 
 router.patch('/orders/:id/cancel', authenticate, [param('id').isInt()], validate,
   wrap(async (req,res) => {
-    const { reason } = req.body;
-    const orderId = toInt(req.params.id);
-
-    // Check order exists and is cancellable
-    const [orderRows] = await pool.execute(
-      "SELECT status, totalamount FROM orders WHERE orderid=? AND customerid=? AND status IN('pending','confirmed')",
-      [orderId, req.user.id]
-    );
-
-    if (!orderRows.length) return fail(res, 'Order cannot be cancelled', 400);
-    const order = orderRows[0];
-
-    // Cancel order
-    await pool.execute(
-      "UPDATE orders SET status='cancelled', notes=COALESCE(notes,'')||' | Cancelled: '||? WHERE orderid=?",
-      [reason || 'Customer request', orderId]
-    );
-
-    // Cancel items
-    await pool.execute(
-      "UPDATE orderitems SET fulfillmentstatus='cancelled' WHERE orderid=?",
-      [orderId]
-    );
-
-    // Restore stock
-    const [itemRows] = await pool.execute(
-      'SELECT productid, quantity FROM orderitems WHERE orderid=?',
-      [orderId]
-    );
-    for (const item of itemRows) {
-      await pool.execute(
-        'UPDATE products SET stockquantity = stockquantity + ? WHERE productid=?',
-        [item.quantity, item.productid]
-      );
-    }
-
-    // Log history
-    await pool.execute(
-      "INSERT INTO orderstatushistory(orderid, fromstatus, tostatus, changedby, note, changedat) VALUES(?,?,?,'customer',?,NOW())",
-      [orderId, order.status, 'cancelled', reason || 'Customer request']
-    );
-
-    ok(res, { message: 'Order cancelled and stock restored' });
+    const r = await cancelOrder({ orderId: toInt(req.params.id), customerId: req.user.id, allowed: ['pending', 'confirmed'], actor: 'customer', note: req.body.reason || 'Customer request' });
+    if (r.error) return fail(res, 'Order cannot be cancelled', 400);
+    ok(res, { message: r.already ? 'Order was already cancelled' : 'Order cancelled and stock restored' });
   })
 );
 
@@ -539,39 +532,42 @@ router.get('/admin/orders', authenticate, adminOnly, wrap(async (req,res) => {
   });
 }));
 
-router.patch('/admin/orders/:id/status', authenticate, adminOnly, [param('id').isInt()], validate,
+const ORDER_STATUSES = ['pending','confirmed','processing','shipped','delivered','cancelled','returned','refunded','on_hold'];
+router.patch('/admin/orders/:id/status', authenticate, adminOnly,
+  [param('id').isInt(), body('status').isIn(ORDER_STATUSES).withMessage('Unknown order status')], validate,
   wrap(async (req,res) => {
     const { status, note, trackingNumber, carrier } = req.body;
     const orderId = toInt(req.params.id);
-    
-    const [orderRows] = await pool.execute(
-      'SELECT status FROM orders WHERE orderid=?', 
-      [orderId]
-    );
-    
-    if (!orderRows || !orderRows[0] || orderRows[0].length === 0) {
-      return fail(res, 'Order not found', 404);
-    }
-    
+
+    const [orderRows] = await pool.execute('SELECT status FROM orders WHERE orderid=?', [orderId]);
+    if (!orderRows || !orderRows[0] || orderRows[0].length === 0) return fail(res, 'Order not found', 404);
     const order = orderRows[0][0];
-    
+
+    if (order.status === 'cancelled' && status !== 'cancelled')
+      return fail(res, 'A cancelled order cannot be reopened (its stock was already released). Ask the customer to place a new order.', 409);
+
+    if (status === 'cancelled') {
+      const r = await cancelOrder({ orderId, allowed: [...PRE_SHIPMENT, 'shipped'], actor: String(req.user.id), note: note || 'Cancelled by admin' });
+      if (r.error) return fail(res, r.status && ['delivered', 'returned', 'refunded'].includes(r.status)
+        ? `A ${r.status} order cannot be cancelled. Use Returns & disputes for refunds.` : r.error, r.code);
+      return ok(res, { message: r.already ? 'Order was already cancelled'
+        : r.restocked ? `Order cancelled and ${r.units} unit${r.units === 1 ? '' : 's'} put back in stock`
+        : 'Order cancelled. Stock was NOT restored because it had already shipped; adjust it in Inventory when the goods are back.' });
+    }
+
+    if (order.status === status) return ok(res, { message: `Order is already '${status}'` });
+
+    await pool.execute('UPDATE orders SET status=? WHERE orderid=?', [status, orderId]);
     await pool.execute(
-      'UPDATE orders SET status=? WHERE orderid=?', 
-      [status, orderId]
-    );
-    
-    await pool.execute(
-      "INSERT INTO orderstatushistory(orderid, fromstatus, tostatus, changedby, note, changedat) VALUES(?, ?, ?, ?, ?, NOW())", 
+      "INSERT INTO orderstatushistory(orderid, fromstatus, tostatus, changedby, note, changedat) VALUES(?, ?, ?, ?, ?, NOW())",
       [orderId, order.status, status, String(req.user.id), note || null]
     );
-    
     if (trackingNumber) {
       await pool.execute(
-        'UPDATE shipping SET trackingnumber=?, carrier=COALESCE(?, carrier), shippingstatus=? WHERE orderid=?', 
+        'UPDATE shipping SET trackingnumber=?, carrier=COALESCE(?, carrier), shippingstatus=? WHERE orderid=?',
         [trackingNumber, carrier || null, status === 'shipped' ? 'shipped' : 'processing', orderId]
       );
     }
-    
     ok(res, { message: `Order status updated to '${status}'` });
   })
 );
