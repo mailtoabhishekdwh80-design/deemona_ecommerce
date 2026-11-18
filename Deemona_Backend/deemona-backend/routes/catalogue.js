@@ -110,7 +110,7 @@ router.get('/products', wrap(async (req,res) => {
   );
   const [rows] = await pool.execute(
     `SELECT p.productid,p.categoryid,p.supplierid,p.name,p.description,p.price,p.mrp,p.brand,p.sku,
-            p.averagerating,p.reviewscount,p.stockquantity,p.isfeatured,p.imageurls,
+            p.averagerating,p.reviewscount,p.stockquantity,p.isfeatured,p.isactive,p.imageurls,
             c.categoryname,
             CASE WHEN p.mrp>0 THEN ROUND((p.mrp-p.price)*100.0/p.mrp,0) ELSE 0 END AS discountpct
      FROM products p LEFT JOIN categories c ON c.categoryid=p.categoryid
