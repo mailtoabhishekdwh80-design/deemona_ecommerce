@@ -305,8 +305,10 @@ router.post('/admin/:id/refund', limiters.write, authenticate, financeAdmin,
       const m = await breakdown(run, id);
       if (amount > m.max + 0.001) return { error: `Refund cannot exceed ₹${m.max.toFixed(2)} (items + GST − discount + shipping)`, code: 422 };
 
-      await run(`UPDATE return_requests SET status='refunded', refundamount=$2, refundreference=$3, refundedat=NOW(), updatedat=NOW(),
-                   decidedby=COALESCE(decidedby,$4) WHERE returnid=$1`, [id, amount, req.body.reference.trim(), req.user.id]);
+      // Anything refunded beyond items + GST - discount is shipping given back; reports use this to count the shipping kept.
+      const shippingRefunded = Math.min(m.shipping, Math.max(0, num(amount - m.suggested)));
+      await run(`UPDATE return_requests SET status='refunded', refundamount=$2, refundreference=$3, shippingrefunded=$5, refundedat=NOW(), updatedat=NOW(),
+                   decidedby=COALESCE(decidedby,$4) WHERE returnid=$1`, [id, amount, req.body.reference.trim(), req.user.id, shippingRefunded]);
       await event(run, id, 'admin', req.user.id, 'status', 'refunded', `Refunded ₹${amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })} (ref ${req.body.reference.trim()})${req.body.note ? ' — ' + req.body.note.trim() : ''}`);
 
       // Lines are now returned: reports and the seller ledger key off this.

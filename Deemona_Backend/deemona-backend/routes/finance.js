@@ -90,19 +90,24 @@ const ORDERS_CTE = `
   ord AS (
     SELECT o.orderid, ${LOCAL_DAY}::text AS day, o.status, o.shippingamount, o.discountamount, o.taxamount,
            (SELECT SUM(s.carriercost) FROM shipping s WHERE s.orderid = o.orderid) AS shipcost,
-           (SELECT COUNT(s.carriercost) FROM shipping s WHERE s.orderid = o.orderid) AS shipcost_entered
+           (SELECT COUNT(s.carriercost) FROM shipping s WHERE s.orderid = o.orderid) AS shipcost_entered,
+           (SELECT COALESCE(SUM(rr.shippingrefunded), 0) FROM return_requests rr WHERE rr.orderid = o.orderid AND rr.status = 'refunded') AS shipref,
+           EXISTS (SELECT 1 FROM shipping s WHERE s.orderid = o.orderid AND s.shippingstatus IN ('shipped','out_for_delivery','delivered','returned')) AS wasshipped
       FROM orders o
      WHERE ${LOCAL_DAY} BETWEEN $1::date AND $2::date
   )`;
 
 const ORDER_NET = `status NOT IN ('cancelled','returned','refunded')`;
+// A returned/refunded order that had already shipped still cost Deemona the courier, and the shipping charge was kept
+// unless it was refunded too, so its shipping counts even though its goods no longer count as sales.
+const SHIP_COUNTS = `(${ORDER_NET} OR (status IN ('returned','refunded') AND wasshipped))`;
 const ORDER_MEASURES = `
     COUNT(*) FILTER (WHERE status <> 'cancelled')                                    AS placed_orders,
     COUNT(*) FILTER (WHERE status = 'cancelled')                                     AS cancelled_orders,
     COUNT(*) FILTER (WHERE ${ORDER_NET})                                             AS net_orders,
-    COALESCE(SUM(shippingamount) FILTER (WHERE ${ORDER_NET}), 0)                     AS shipping_charged,
-    COALESCE(SUM(shipcost) FILTER (WHERE ${ORDER_NET}), 0)                           AS shipping_cost,
-    COUNT(*) FILTER (WHERE ${ORDER_NET} AND status IN ('shipped','delivered') AND shipcost_entered = 0) AS shipments_missing_cost,
+    COALESCE(SUM(GREATEST(shippingamount - shipref, 0)) FILTER (WHERE ${SHIP_COUNTS}), 0) AS shipping_charged,
+    COALESCE(SUM(shipcost) FILTER (WHERE ${SHIP_COUNTS}), 0)                         AS shipping_cost,
+    COUNT(*) FILTER (WHERE shipcost_entered = 0 AND ((${ORDER_NET} AND status IN ('shipped','delivered')) OR (status IN ('returned','refunded') AND wasshipped))) AS shipments_missing_cost,
     COALESCE(SUM(discountamount) FILTER (WHERE ${ORDER_NET}), 0)                     AS discounts,
     COALESCE(SUM(taxamount) FILTER (WHERE ${ORDER_NET}), 0)                          AS tax_collected`;
 
@@ -138,7 +143,7 @@ const NOTES = [
   'GMV is merchandise value at selling price, excluding GST and shipping. Net GMV removes cancelled, returned and refunded orders.',
   'Commission is the ledger amount once an order is accrued; before that it is an estimate from the current commission rules.',
   'Own-stock gross profit uses each product\'s cost price. Items with no cost price are counted as zero cost and flagged.',
-  'Shipping cost is what the courier charged, entered per order; shipments without a cost entered are counted as missing, not as free.',
+  'Shipping cost is what the courier charged, entered per order; shipments without a cost entered are counted as missing, not as free. Returned or refunded orders that had shipped still count their courier cost and the shipping charge Deemona kept (their goods are excluded from GMV).',
   'Contribution margin = commission + own-stock gross profit + shipping charged - shipping cost - discounts. GST, payment-gateway fees, packaging and marketing are not included.',
 ];
 
@@ -219,7 +224,7 @@ router.get('/shipping-costs', authenticate, financeAdmin, periodRules, validate,
     `WITH ${ORDERS_CTE}
      SELECT ord.orderid, ord.day, ord.status, ord.shippingamount AS charged,
             (SELECT s.carrier FROM shipping s WHERE s.orderid = ord.orderid LIMIT 1) AS carrier
-       FROM ord WHERE ord.status IN ('shipped','delivered') AND ord.shipcost_entered = 0
+       FROM ord WHERE (ord.status IN ('shipped','delivered') OR (ord.status IN ('returned','refunded') AND ord.wasshipped)) AND ord.shipcost_entered = 0
       ORDER BY ord.orderid DESC LIMIT 200`, [p.from, p.to, TZ]);
   ok(res, { period: { from: p.from, to: p.to }, orders: rows.map(r => ({ orderid: r.orderid, day: String(r.day).slice(0, 10), status: r.status, charged: num(r.charged), carrier: r.carrier })) });
 }));
