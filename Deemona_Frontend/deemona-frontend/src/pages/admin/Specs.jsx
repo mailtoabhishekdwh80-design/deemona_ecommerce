@@ -74,14 +74,15 @@ function Editor({ id, onClose, onChanged }) {
 function BulkVerify({ onClose, onDone }) {
   const { add: toast } = useToast();
   const [cat, setCat] = useState('');
+  const [minSpecs, setMinSpecs] = useState(1);
   const [pv, setPv] = useState(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => { let off = false; setPv(null);
-    specsApi.bulkVerify({ dryRun: true, category: cat || undefined }).then(d => { if (!off) setPv(d); }).catch(e => toast(e.message, 'error'));
-    return () => { off = true; }; }, [cat]);
+    specsApi.bulkVerify({ dryRun: true, category: cat || undefined, minSpecs }).then(d => { if (!off) setPv(d); }).catch(e => toast(e.message, 'error'));
+    return () => { off = true; }; }, [cat, minSpecs]);
   const apply = async () => {
     setBusy(true);
-    try { const d = await specsApi.bulkVerify({ dryRun: false, category: cat || undefined }); toast(`${d.verified} ${d.verified === 1 ? 'product' : 'products'} verified`, 'success'); onDone(); onClose(); }
+    try { const d = await specsApi.bulkVerify({ dryRun: false, category: cat || undefined, minSpecs }); toast(`${d.verified} ${d.verified === 1 ? 'product' : 'products'} verified`, 'success'); onDone(); onClose(); }
     catch (e) { toast(e.message, 'error'); setBusy(false); }
   };
   return (
@@ -95,6 +96,14 @@ function BulkVerify({ onClose, onDone }) {
             <select value={cat} onChange={e => setCat(e.target.value)} style={{ ...input, marginLeft: 6 }}>
               <option value="">All categories</option>
               {pv.byCategory.map(b => <option key={b.name} value={b.name}>{b.name} ({b.count})</option>)}
+            </select>
+          </div>
+          <div style={{ margin: '10px 0' }}>
+            <label style={{ fontSize: 12, color: C.muted }}>Minimum specs per product </label>
+            <select value={minSpecs} onChange={e => setMinSpecs(Number(e.target.value))} style={{ ...input, marginLeft: 6 }}>
+              <option value={1}>1 or more</option>
+              <option value={2}>2 or more</option>
+              <option value={3}>3 or more</option>
             </select>
           </div>
           <div style={{ fontSize: 15, margin: '8px 0' }}><b style={{ color: C.green }}>{pv.eligible}</b> {pv.eligible === 1 ? 'product' : 'products'} will be verified</div>
