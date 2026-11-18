@@ -30,7 +30,7 @@ function Detail({ id, onClose, onChanged }) {
           <div style={{ margin: '10px 0' }}><Badge level={d.level} score={d.score} /> <span style={{ color: C.muted, fontSize: 13, marginLeft: 8 }}>{inr(d.totalamount)} · {String(d.paymentmethod || '').toUpperCase()} · order is {d.orderstatus}</span></div>
           <div style={{ fontWeight: 700, margin: '14px 0 6px' }}>Why it was flagged</div>
           {d.reasons.length ? d.reasons.map((r, i) => <div key={i} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '6px 0', borderBottom: `1px solid ${C.border}`, fontSize: 13 }}><span>{r.detail}</span><b style={{ color: C.amber }}>+{r.points}</b></div>) : <div style={{ color: C.muted, fontSize: 13 }}>No rules fired.</div>}
-          {d.shippingaddress && <><div style={{ fontWeight: 700, margin: '14px 0 6px' }}>Ships to</div><div style={{ fontSize: 13, color: C.muted, whiteSpace: 'pre-wrap' }}>{typeof d.shippingaddress === 'string' ? d.shippingaddress.replace(/[{}"]/g, '') : ''}</div></>}
+          {d.shippingaddress && <><div style={{ fontWeight: 700, margin: '14px 0 6px' }}>Ships to</div><div style={{ fontSize: 13, color: C.muted, whiteSpace: 'pre-line', lineHeight: 1.6 }}>{formatShipTo(d.shippingaddress)}</div></>}
           <div style={{ fontWeight: 700, margin: '14px 0 6px' }}>This customer's other orders</div>
           {d.history.length ? d.history.map(h => <div key={h.orderid} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, padding: '4px 0', color: C.muted }}><span>#{h.orderid} · {when(h.orderdate)} · {String(h.paymentmethod || '').toUpperCase()}</span><span>{inr(h.totalamount)} · {h.status}</span></div>) : <div style={{ color: C.muted, fontSize: 13 }}>First order.</div>}
           {d.reviewstatus === 'pending' ? <div style={{ marginTop: 18 }}>
@@ -41,6 +41,33 @@ function Detail({ id, onClose, onChanged }) {
       </div>
     </div>
   );
+}
+
+// Shipping address is stored either as JSON or as a flat "key:value,key:value" string.
+function formatShipTo(raw) {
+  if (!raw) return '';
+  let o = raw;
+  if (typeof raw === 'string') {
+    try { o = JSON.parse(raw); } catch {
+      o = {};
+      raw.replace(/[{}"]/g, '').split(/,(?=\s*[A-Za-z0-9_]+:)/).forEach(part => {
+        const i = part.indexOf(':');
+        if (i > 0) o[part.slice(0, i).trim()] = part.slice(i + 1).trim();
+      });
+      if (!Object.keys(o).length) return raw;
+    }
+  }
+  if (typeof o !== 'object' || !o) return String(raw);
+  const g = (...k) => { for (const x of k) if (o[x]) return String(o[x]); return ''; };
+  const pin = g('postalCode', 'pinCode', 'pincode', 'zip');
+  return [
+    g('fullName', 'name'),
+    g('addressLine1', 'line1', 'address'),
+    g('addressLine2', 'line2'),
+    [g('city'), g('state')].filter(Boolean).join(', ') + (pin ? ' - ' + pin : ''),
+    g('country'),
+    g('phone') && 'Phone: ' + g('phone'),
+  ].filter(Boolean).join('\n');
 }
 
 export default function AdminFraud() {
