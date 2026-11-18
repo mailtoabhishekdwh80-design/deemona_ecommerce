@@ -18,4 +18,5 @@ export const specsApi = {
   save:     (id, specs) => un(sharedApi.put(`/specs/${id}`, { specs })),
   verify:   id         => un(sharedApi.post(`/specs/${id}/verify`)),
   unverify: id         => un(sharedApi.post(`/specs/${id}/unverify`)),
+  bulkVerify: body     => un(sharedApi.post('/specs/bulk-verify', body)),
 };

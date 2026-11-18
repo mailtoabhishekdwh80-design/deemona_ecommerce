@@ -4,6 +4,7 @@
 //   PUT  /api/specs/:id        { specs }   save corrected specs and mark them verified
 //   POST /api/specs/:id/verify                                      confirm the specs as they are
 //   POST /api/specs/:id/unverify                                    send back to unverified
+//   POST /api/specs/bulk-verify { dryRun, category, minSpecs }     verify every unverified product whose specs all match its own listing text
 'use strict';
 const router = require('express').Router();
 const { param } = require('express-validator');
@@ -55,6 +56,37 @@ router.get('/review', wrap(async (req, res) => {
   }
   rows = rows.map(({ description, ...r }) => r);
   ok(res, { products: rows, counts, pagination: { total, page, limit, pages: Math.ceil(total / limit) } });
+}));
+
+// "Well-grounded" = AI-extracted, still unverified, and EVERY spec value can be found in the product's own name/description
+// (trust level 'stated'), with at least minSpecs rows. The server recomputes this itself; the client only picks the scope.
+// It confirms the specs agree with the listing, not that the listing is right — that is stated in the admin UI.
+router.post('/bulk-verify', wrap(async (req, res) => {
+  const dryRun = req.body?.dryRun !== false;                       // preview unless explicitly told to apply
+  const minSpecs = Math.min(10, Math.max(1, parseInt(req.body?.minSpecs, 10) || 2));
+  const category = req.body?.category ? String(req.body.category).slice(0, 100) : null;
+  const rows = (await query(
+    `SELECT p.productid, p.name, p.description, p.specs, p.specsstatus, c.categoryname
+       FROM products p LEFT JOIN categories c ON c.categoryid=p.categoryid
+      WHERE p.specsstatus='ai' AND p.specs IS NOT NULL AND p.specs <> '{}'::jsonb
+      ORDER BY p.productid`)).map(withTrust);
+  const needsChecking = rows.filter(r => r.trust.level === 'check').length;
+  const grounded = rows.filter(r => r.trust.level === 'stated');
+  const enough = grounded.filter(r => Object.keys(r.specs).length >= minSpecs);
+  const byCat = {};
+  enough.forEach(r => { const k = r.categoryname || 'Uncategorised'; byCat[k] = (byCat[k] || 0) + 1; });
+  const scope = category ? enough.filter(r => (r.categoryname || 'Uncategorised') === category) : enough;
+  const summary = {
+    eligible: scope.length, minSpecs, needsChecking, tooFewSpecs: grounded.length - enough.length,
+    byCategory: Object.entries(byCat).map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count),
+    sample: scope.slice(0, 5).map(r => r.name),
+  };
+  if (dryRun) return ok(res, { dryRun: true, ...summary });
+  if (!scope.length) return ok(res, { dryRun: false, ...summary, verified: 0, message: 'Nothing to verify' });
+  const done = await query(
+    "UPDATE products SET specsstatus='verified', specsverifiedat=NOW(), specsverifiedby=? WHERE productid = ANY(?::int[]) AND specsstatus='ai' RETURNING productid",
+    [req.user.id, scope.map(r => r.productid)]);
+  ok(res, { dryRun: false, ...summary, verified: done.length, message: `${done.length} products verified` });
 }));
 
 router.get('/:id', [param('id').isInt()], validate, wrap(async (req, res) => {

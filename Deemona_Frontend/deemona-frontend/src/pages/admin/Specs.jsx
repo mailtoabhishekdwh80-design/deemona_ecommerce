@@ -70,6 +70,46 @@ function Editor({ id, onClose, onChanged }) {
   );
 }
 
+// Verify every unverified product whose specs all match its own listing text. Preview first, then confirm.
+function BulkVerify({ onClose, onDone }) {
+  const { add: toast } = useToast();
+  const [cat, setCat] = useState('');
+  const [pv, setPv] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { let off = false; setPv(null);
+    specsApi.bulkVerify({ dryRun: true, category: cat || undefined }).then(d => { if (!off) setPv(d); }).catch(e => toast(e.message, 'error'));
+    return () => { off = true; }; }, [cat]);
+  const apply = async () => {
+    setBusy(true);
+    try { const d = await specsApi.bulkVerify({ dryRun: false, category: cat || undefined }); toast(`${d.verified} ${d.verified === 1 ? 'product' : 'products'} verified`, 'success'); onDone(); onClose(); }
+    catch (e) { toast(e.message, 'error'); setBusy(false); }
+  };
+  return (
+    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 50, padding: 16 }}>
+      <div onClick={e => e.stopPropagation()} style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 14, padding: 22, width: 520, maxWidth: '100%', color: C.text }}>
+        <h2 style={{ margin: 0, fontSize: 18 }}>Verify all well-grounded specs</h2>
+        <p style={{ fontSize: 13, color: C.muted, lineHeight: 1.55 }}>This verifies products whose <b>every</b> spec value is written in the product's own name or description. It confirms the specs match your listing — <b>not</b> that the listing itself is correct. Customers will then see "Verified by Deemona".</p>
+        {!pv ? <div style={{ color: C.muted, padding: '12px 0' }}>Checking…</div> : (<>
+          <div style={{ margin: '10px 0' }}>
+            <label style={{ fontSize: 12, color: C.muted }}>Category </label>
+            <select value={cat} onChange={e => setCat(e.target.value)} style={{ ...input, marginLeft: 6 }}>
+              <option value="">All categories</option>
+              {pv.byCategory.map(b => <option key={b.name} value={b.name}>{b.name} ({b.count})</option>)}
+            </select>
+          </div>
+          <div style={{ fontSize: 15, margin: '8px 0' }}><b style={{ color: C.green }}>{pv.eligible}</b> {pv.eligible === 1 ? 'product' : 'products'} will be verified</div>
+          {pv.sample.length > 0 && <div style={{ fontSize: 12, color: C.muted, marginBottom: 8 }}>For example: {pv.sample.join(' · ')}</div>}
+          <div style={{ fontSize: 12, color: C.muted, lineHeight: 1.6 }}>Left alone: {pv.needsChecking} with unconfirmed values (review these by hand), {pv.tooFewSpecs} with fewer than {pv.minSpecs} specs.</div>
+        </>)}
+        <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 18 }}>
+          <Btn onClick={onClose}>Cancel</Btn>
+          <Btn kind="primary" disabled={busy || !pv || !pv.eligible} onClick={apply}>{busy ? 'Verifying…' : `Verify ${pv?.eligible || 0} ${pv?.eligible === 1 ? 'product' : 'products'}`}</Btn>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function Specs() {
   const { add: toast } = useToast();
   const [status, setStatus] = useState('check');
@@ -77,6 +117,7 @@ export default function Specs() {
   const [page, setPage] = useState(1);
   const [data, setData] = useState(null);
   const [sel, setSel] = useState(null);
+  const [bulk, setBulk] = useState(false);
 
   const load = useCallback(async () => {
     try { setData(await specsApi.review({ status, q: q || undefined, page, limit: 25 })); } catch (e) { toast(e.message, 'error'); }
@@ -95,6 +136,7 @@ export default function Specs() {
         {tabs.map(([k, l]) => <button key={k} onClick={() => setStatus(k)} style={{ padding: '7px 14px', borderRadius: 100, fontSize: 12, fontWeight: 600, cursor: 'pointer',
           background: status === k ? C.blue + '33' : 'transparent', color: status === k ? C.blue : C.text, border: `1px solid ${status === k ? C.blue : C.border}` }}>{l}</button>)}
         <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search name or brand" style={{ ...input, marginLeft: 'auto', width: 220 }} />
+        {c.ai > 0 && <Btn kind="primary" onClick={() => setBulk(true)}>Verify all well-grounded…</Btn>}
       </div>
       <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 14, padding: '8px 16px' }}>
         {!data ? <div style={{ padding: 16, color: C.muted }}>Loading…</div> : !data.products.length ? <div style={{ padding: 16, color: C.muted }}>Nothing here.</div> : (
@@ -111,6 +153,7 @@ export default function Specs() {
           <Btn disabled={page <= 1} onClick={() => setPage(p => p - 1)}>Previous</Btn> Page {page} of {data.pagination.pages}
           <Btn disabled={page >= data.pagination.pages} onClick={() => setPage(p => p + 1)}>Next</Btn></div>}
       </div>
+      {bulk && <BulkVerify onClose={() => setBulk(false)} onDone={load} />}
       {sel && <Editor id={sel} onClose={() => setSel(null)} onChanged={load} />}
     </div>
   );
