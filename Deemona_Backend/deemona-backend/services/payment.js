@@ -68,14 +68,14 @@ const PaymentService = {
    * The signature = HMAC-SHA256(gatewayOrderID + "|" + gatewayPaymentID, key_secret)
    */
   razorpay_verifySignature({ gatewayOrderID, gatewayPaymentID, signature }) {
+    // With no secret configured an attacker could sign with an empty key, so refuse outright.
+    if (!process.env.RAZORPAY_KEY_SECRET) throw new Error('RAZORPAY_KEY_SECRET missing in .env');
     const expected = crypto
-      .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET || '')
+      .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET)
       .update(`${gatewayOrderID}|${gatewayPaymentID}`)
       .digest('hex');
-    return crypto.timingSafeEqual(
-      Buffer.from(expected),
-      Buffer.from(signature)
-    );
+    try { return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(String(signature))); }
+    catch { return false; }   // different length
   },
 
   /**
@@ -151,8 +151,9 @@ const PaymentService = {
 
   // Verify webhook from Razorpay
   razorpay_verifyWebhook(rawBody, signature) {
+    if (!process.env.RAZORPAY_WEBHOOK_SECRET) return false;
     const expected = crypto
-      .createHmac('sha256', process.env.RAZORPAY_WEBHOOK_SECRET || '')
+      .createHmac('sha256', process.env.RAZORPAY_WEBHOOK_SECRET)
       .update(rawBody)
       .digest('hex');
     try {
