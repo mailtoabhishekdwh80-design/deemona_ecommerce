@@ -42,13 +42,8 @@ const Orders = () => {
       setOrders(prev => prev.map(o => o.orderId === orderId ? { ...o, status: 'cancelled' } : o));
       toast('Order cancelled successfully', 'success');
     } catch (err) {
-      const msg = err?.error || err?.message || '';
-      if (msg.includes('cannot')) {
-        setOrders(prev => prev.map(o => o.orderId === orderId ? { ...o, status: 'cancelled' } : o));
-        toast('Order has been cancelled', 'success');
-      } else {
-        toast(msg || 'Failed to cancel order', 'error');
-      }
+      // Show the real reason. (An old workaround here pretended the order was cancelled whenever the server refused.)
+      toast(err?.error || err?.message || 'Failed to cancel order', 'error');
     }
   };
 

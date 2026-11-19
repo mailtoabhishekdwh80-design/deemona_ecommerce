@@ -495,7 +495,19 @@ router.post('/orders', authenticate,
 router.patch('/orders/:id/cancel', authenticate, [param('id').isInt()], validate,
   wrap(async (req,res) => {
     const r = await cancelOrder({ orderId: toInt(req.params.id), customerId: req.user.id, allowed: ['pending', 'confirmed'], actor: 'customer', note: req.body.reason || 'Customer request' });
-    if (r.error) return fail(res, 'Order cannot be cancelled', 400);
+    if (r.error) {
+      // Say WHY, so the customer knows what to do next (the old message was the same for every reason).
+      const why = {
+        shipped:    'This order has already shipped, so it can no longer be cancelled. When it arrives you can request a return.',
+        delivered:  'This order has been delivered, so it cannot be cancelled. You can request a return instead.',
+        processing: 'This order is already being packed, so it can no longer be cancelled here. Please contact support if you need a change.',
+        on_hold:    'This order is under review, so it cannot be cancelled right now. Please contact support.',
+        returned:   'This order has already been returned.',
+        refunded:   'This order has already been refunded.',
+      };
+      if (r.code === 404) return fail(res, 'We could not find that order on your account.', 404);
+      return fail(res, why[r.status] || 'This order can no longer be cancelled.', r.code === 409 ? 409 : 400);
+    }
     ok(res, { message: r.already ? 'Order was already cancelled' : 'Order cancelled and stock restored' });
   })
 );
