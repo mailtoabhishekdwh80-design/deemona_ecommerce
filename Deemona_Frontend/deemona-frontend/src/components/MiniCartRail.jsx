@@ -14,8 +14,9 @@ export default function MiniCartRail() {
   const { isAuthed } = useAuth();
   const { items, updateItem, removeItem } = useCart();
   const navigate = useNavigate();
-  if (!isAuthed || !items || items.length === 0) return null;
-  const subtotal = items.reduce((s, i) => s + Number(i.Price) * Number(i.Quantity), 0);
+  if (!isAuthed) return null;
+  const list = items || [];
+  const subtotal = list.reduce((s, i) => s + Number(i.Price) * Number(i.Quantity), 0);
   const btn = { width: 26, height: 26, border: 'none', background: 'transparent', cursor: 'pointer', fontSize: 16, fontWeight: 700, color: '#0F1111' };
   return (
     <aside className="mcr" aria-label="Your cart">
@@ -25,7 +26,8 @@ export default function MiniCartRail() {
         <button type="button" className="mcr-go" onClick={() => navigate('/cart')}>Go to Cart</button>
       </div>
       <div className="mcr-list">
-        {items.map(it => (
+        {list.length === 0 && <div style={{ padding: '14px 8px', fontSize: 12, color: '#565959', textAlign: 'center', lineHeight: 1.4 }}>Your cart is empty. Items you add will show here.</div>}
+        {list.map(it => (
           <div key={it.CartItemID} className="mcr-item">
             <button type="button" onClick={() => navigate(`/product/${it.ProductID}`)} style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer' }} aria-label={it.Name}>
               {firstImage(it) ? <img src={firstImage(it)} alt={it.Name || ''} style={{ width: 72, height: 72, objectFit: 'contain' }} /> : <div style={{ width: 72, height: 72 }} />}

@@ -121,7 +121,7 @@ export default function Product() {
   const stars = n => '★'.repeat(Math.min(5, Math.max(0, n))) + '☆'.repeat(5 - Math.min(5, Math.max(0, n)));
 
   return (
-    <div className="page-enter pd-root" style={{ background: '#fff' }}>
+    <div className={`page-enter pd-root${isAuthed ? ' pd-has-rail' : ''}`} style={{ background: '#fff' }}>
       <MiniCartRail />
       {/* Breadcrumb */}
       <div style={{ background: 'var(--white)', borderBottom: '1px solid var(--border)', padding: '12px 0' }}>
@@ -409,7 +409,7 @@ export default function Product() {
 .mcr-list{overflow-y:auto;width:100%;flex:1}
 .mcr-item{display:flex;flex-direction:column;align-items:center;gap:4px;padding:12px 6px;border-bottom:1px solid #E7E7E7}
 .mcr-qty{display:flex;align-items:center;border:2px solid #FFD814;border-radius:100px;padding:0 2px}
-@media(min-width:1024px){.mcr{display:flex}.pd-root{padding-right:112px}}
+@media(min-width:1024px){.mcr{display:flex}.pd-has-rail{padding-right:112px}}
 .pd-buy{border:1px solid #D5D9D9;border-radius:8px;padding:16px;background:#fff;position:sticky;top:12px}
 @media(max-width:1100px){.pd-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.pd-buy{grid-column:1/-1;position:static}}
 @media(max-width:720px){.pd-perks{grid-template-columns:repeat(2,1fr)}.pd-grid{grid-template-columns:1fr}.pd-gallery{position:static;flex-direction:column-reverse}.pd-thumbs{flex-direction:row;flex-wrap:wrap}.pd-main{min-height:280px;height:320px}}
