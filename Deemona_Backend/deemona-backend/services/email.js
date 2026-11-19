@@ -17,10 +17,16 @@ const transport = () => {
   _tx = require('nodemailer').createTransport({
     host: process.env.SMTP_HOST, port, secure: process.env.SMTP_SECURE ? process.env.SMTP_SECURE === 'true' : port === 465,
     auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
-    connectionTimeout: 10000, greetingTimeout: 10000, socketTimeout: 20000,
+    connectionTimeout: 6000, greetingTimeout: 6000, socketTimeout: 15000,
   });
   return _tx;
 };
+// If SMTP fails (for example the host blocks the port) and Resend is available, skip SMTP for a few minutes
+// so every email does not wait for the SMTP timeout first.
+let smtpDownUntil = 0;
+const SMTP_RETRY_AFTER_MS = 5 * 60 * 1000;
+const SMTP_HARD_CAP_MS = 10000;
+const smtpUsable = () => smtpOn() && !(resendOn() && Date.now() < smtpDownUntil);
 const smtpFrom = () => process.env.SMTP_FROM || `Deemona <${process.env.SMTP_USER}>`;
 const APP_URL = process.env.APP_URL || 'https://deemona-frontend-uee7.onrender.com';
 
@@ -59,13 +65,17 @@ const sendViaResend = async ({ to, subject, html }) => {
 const send = async ({ to, subject, html }) => {
   console.log('[EMAIL] Sending to:', to, 'Subject:', subject);
   let smtpError;
-  if (smtpOn()) {
+  if (smtpUsable()) {
     try {
-      const info = await transport().sendMail({ from: smtpFrom(), to, subject, html });
+      const info = await Promise.race([
+        transport().sendMail({ from: smtpFrom(), to, subject, html }),
+        new Promise((_, rej) => setTimeout(() => rej(new Error('SMTP did not answer in time')), SMTP_HARD_CAP_MS)),
+      ]);
       console.log('[EMAIL] Sent via SMTP. ID:', info?.messageId);
+      smtpDownUntil = 0;
       return { id: info?.messageId };
     } catch (err) {
-      smtpError = err;
+      smtpError = err; smtpDownUntil = Date.now() + SMTP_RETRY_AFTER_MS;
       console.error('[EMAIL ERROR] SMTP failed:', err.message);
       if (!resendOn()) throw err;
       console.error('[EMAIL] Falling back to Resend');
@@ -221,5 +231,6 @@ const EmailService = {
 
 EmailService.verifySmtp = () => transport().verify();   // used by the Monitor page's live check
 EmailService.smtpOn = smtpOn;
+EmailService._resetSmtpBreaker = () => { smtpDownUntil = 0; };   // tests only
 EmailService.resendOn = resendOn;
 module.exports = EmailService;

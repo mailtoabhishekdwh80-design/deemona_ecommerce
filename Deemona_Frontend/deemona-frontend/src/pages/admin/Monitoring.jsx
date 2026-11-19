@@ -34,7 +34,7 @@ export default function Monitoring() {
   const load = useCallback(async () => { try { setD(await monitorApi.overview()); } catch (e) { toast(e.message, 'error'); } }, []);
   useEffect(() => { load(); const t = setInterval(load, 60000); return () => clearInterval(t); }, [load]);
   const runProbe = async () => { setBusy('probe'); try { setProbe(await monitorApi.probe()); } catch (e) { toast(e.message, 'error'); } finally { setBusy(''); } };
-  const testAlert = async () => { setBusy('alert'); try { const r = await monitorApi.testAlert(); toast(`Test alarm sent to ${r.sentTo}`, 'success'); } catch (e) { toast(e.message, 'error'); } finally { setBusy(''); } };
+  const testAlert = async () => { setBusy('alert'); try { const r = await monitorApi.testAlert(); toast(`Test alarm sent to ${r.sentTo}`, 'success'); } catch (e) { toast(e.message || 'The server did not answer. Try again in a minute.', 'error'); } finally { setBusy(''); } };
 
   if (!d) return <div style={{ color: C.muted }}>Loading…</div>;
   const [sc, st] = SEV[d.status];
@@ -64,7 +64,7 @@ export default function Monitoring() {
 
       <H note="Asks the database and the payment gateways right now. Takes a few seconds.">Live checks</H>
       <div style={{ ...card, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-        <Btn onClick={runProbe} disabled={busy === 'probe'}>{busy === 'probe' ? 'Checking…' : 'Check now'}</Btn>
+        <Btn onClick={runProbe} disabled={busy === 'probe'}>{busy === 'probe' ? 'Checking… (up to 20 seconds)' : 'Check now'}</Btn>
         {probe && Object.entries({ database: 'Database', razorpay: 'Razorpay', stripe: 'Stripe', email: 'Email' }).map(([k, label]) => { const p = probe[k];
           const sev = p.ok === null ? 'info' : p.ok ? 'ok' : 'critical';
           return <span key={k} title={p.error || p.note || ''} style={{ fontSize: 13, display: 'inline-flex', gap: 6, alignItems: 'center' }}><Chip sev={sev}>{p.ok === null ? 'not set up' : p.ok ? 'working' : 'failing'}</Chip>{label}{p.ms !== undefined && p.ok ? <span style={{ color: C.muted }}>{p.ms} ms</span> : null}{p.error && <span style={{ color: C.red }}>{p.error}</span>}</span>; })}
@@ -111,7 +111,7 @@ export default function Monitoring() {
       <H note="Whether the server is configured correctly. Values are never shown here.">Setup checks</H>
       <div style={card}>
         {d.setup.map(s => <div key={s.key} style={{ display: 'flex', gap: 12, padding: '7px 0', borderBottom: `1px solid ${C.border}`, alignItems: 'center' }}><Chip sev={s.severity}>{s.ok ? 'OK' : SEV[s.severity][1]}</Chip><span style={{ fontSize: 13, color: s.ok ? C.muted : C.text }}>{s.message}</span></div>)}
-        <div style={{ marginTop: 12 }}><Btn onClick={testAlert} disabled={busy === 'alert'}>{busy === 'alert' ? 'Sending…' : 'Send a test alarm email'}</Btn></div>
+        <div style={{ marginTop: 12 }}><Btn onClick={testAlert} disabled={busy === 'alert'}>{busy === 'alert' ? 'Sending… (can take up to 20 seconds)' : 'Send a test alarm email'}</Btn></div>
       </div>
     </div>
   );

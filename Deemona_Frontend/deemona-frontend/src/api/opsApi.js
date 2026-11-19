@@ -65,6 +65,6 @@ export const reconApi = {
 
 export const monitorApi = {
   overview:  () => un(sharedApi.get('/admin/monitor/overview')),
-  probe:     () => un(sharedApi.post('/admin/monitor/probe')),
-  testAlert: () => un(sharedApi.post('/admin/monitor/test-alert')),
+  probe:     () => un(sharedApi.post('/admin/monitor/probe', null, { timeout: 45000 })),
+  testAlert: () => un(sharedApi.post('/admin/monitor/test-alert', null, { timeout: 45000 })),
 };
