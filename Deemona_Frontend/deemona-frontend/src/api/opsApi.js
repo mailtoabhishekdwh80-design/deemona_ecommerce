@@ -11,6 +11,7 @@ export const fraudApi = {
   detail:  id => un(sharedApi.get(`/fraud/admin/orders/${id}`)),
   review:  (id, decision, note) => un(sharedApi.post(`/fraud/admin/orders/${id}/review`, { decision, note })),
   rescore: id => un(sharedApi.post(`/fraud/admin/orders/${id}/rescore`)),
+  analytics: days => un(sharedApi.get('/fraud/admin/analytics', { params: { days } })),
 };
 
 export const codApi = {

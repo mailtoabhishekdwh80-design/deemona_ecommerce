@@ -2,6 +2,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { fraudApi } from '../../api/opsApi.js';
 import { useToast } from '../../context/ToastContext.jsx';
+import FraudAnalytics from './FraudAnalytics.jsx';
 
 const C = { card: '#1a2035', input: '#141923', border: 'rgba(255,255,255,0.09)', text: '#e8eaf0', muted: '#7a8299', blue: '#3987e5', green: '#3fb97f', amber: '#fab219', red: '#e66767' };
 const inr = n => '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
@@ -74,26 +75,26 @@ export default function AdminFraud() {
   const { add: toast } = useToast();
   const [status, setStatus] = useState('pending'); const [level, setLevel] = useState('');
   const [data, setData] = useState(null); const [sel, setSel] = useState(null);
-  const load = useCallback(async () => { try { setData(await fraudApi.queue(status, level)); } catch (e) { toast(e.message, 'error'); } }, [status, level]);
+  const load = useCallback(async () => { if (status === 'analytics') return; try { setData(await fraudApi.queue(status, level)); } catch (e) { toast(e.message, 'error'); } }, [status, level]);
   useEffect(() => { load(); }, [load]);
   const counts = data?.counts || {};
-  const tabs = [['pending', `Needs review${counts.pending ? ` (${counts.pending})` : ''}`], ['cleared', 'Cleared'], ['blocked', 'Blocked'], ['all', 'All']];
+  const tabs = [['pending', `Needs review${counts.pending ? ` (${counts.pending})` : ''}`], ['cleared', 'Cleared'], ['blocked', 'Blocked'], ['all', 'All'], ['analytics', 'Analytics']];
   return (
     <div className="page-enter" style={{ color: C.text }}>
       <h1 style={{ fontFamily: 'var(--display)', fontSize: 28, fontWeight: 700, margin: 0 }}>Fraud review</h1>
       <p style={{ fontSize: 13, color: C.muted, margin: '2px 0 18px' }}>Orders that tripped the risk rules. Nothing is held or cancelled automatically — you decide.</p>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 16, alignItems: 'center' }}>
         {tabs.map(([k, l]) => <button key={k} onClick={() => setStatus(k)} style={{ padding: '7px 14px', borderRadius: 100, fontSize: 12, fontWeight: 600, cursor: 'pointer', background: status === k ? C.blue + '33' : 'transparent', color: status === k ? C.blue : C.text, border: `1px solid ${status === k ? C.blue : C.border}` }}>{l}</button>)}
-        <select value={level} onChange={e => setLevel(e.target.value)} style={{ ...input, width: 140, marginLeft: 'auto' }} aria-label="Risk level"><option value="">Any level</option><option value="high">High only</option><option value="medium">Medium only</option></select>
+        {status !== 'analytics' && <select value={level} onChange={e => setLevel(e.target.value)} style={{ ...input, width: 140, marginLeft: 'auto' }} aria-label="Risk level"><option value="">Any level</option><option value="high">High only</option><option value="medium">Medium only</option></select>}
       </div>
-      <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 14, padding: '8px 16px' }}>
+      {status === 'analytics' ? <FraudAnalytics /> : <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 14, padding: '8px 16px' }}>
         {!data ? <div style={{ padding: 16, color: C.muted }}>Loading…</div> : !data.orders.length ? <div style={{ padding: 16, color: C.muted }}>Nothing here. {status === 'pending' ? 'No orders are waiting for review.' : ''}</div> : (
           <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
             <thead><tr>{['Order', 'Customer', 'Value', 'Pay', 'Risk', 'Top reasons', 'Placed'].map(h => <th key={h} style={{ textAlign: 'left', padding: '10px 8px', color: C.muted, fontWeight: 600, fontSize: 12 }}>{h}</th>)}</tr></thead>
             <tbody>{data.orders.map(r => <tr key={r.orderid} onClick={() => setSel(r.orderid)} style={{ cursor: 'pointer' }}>
               {[`#${r.orderid}`, `${r.firstname} ${r.lastname}`, inr(r.totalamount), String(r.paymentmethod || '').toUpperCase(), <Badge level={r.level} score={r.score} />, r.reasons.slice(0, 2).map(x => x.code.replace(/_/g, ' ')).join(', '), when(r.orderdate)]
                 .map((v, i) => <td key={i} style={{ padding: '10px 8px', borderBottom: `1px solid ${C.border}`, whiteSpace: i === 2 ? 'nowrap' : undefined }}>{v}</td>)}</tr>)}</tbody></table></div>)}
-      </div>
+      </div>}
       {sel && <Detail id={sel} onClose={() => setSel(null)} onChanged={load} />}
     </div>
   );

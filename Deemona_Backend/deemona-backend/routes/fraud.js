@@ -83,4 +83,71 @@ router.post('/admin/orders/:id/review', authenticate, adminOnly,
     });
   }));
 
+// Analytics: how the rules are performing and what the review queue is catching. Read-only; changes nothing.
+router.get('/admin/analytics', authenticate, adminOnly, [q('days').optional().isInt({ min: 7, max: 365 })], validate, wrap(async (req, res) => {
+  const days = toInt(req.query.days) || 30;
+  const W = "o.orderdate > NOW() - make_interval(days => $1::int)";
+  const f = await one(
+    `SELECT COUNT(*)::int AS scored,
+            COUNT(*) FILTER (WHERE r.level='low')::int AS low, COUNT(*) FILTER (WHERE r.level='medium')::int AS medium, COUNT(*) FILTER (WHERE r.level='high')::int AS high,
+            COUNT(*) FILTER (WHERE r.reviewstatus='pending')::int AS pending, COUNT(*) FILTER (WHERE r.reviewstatus='cleared')::int AS cleared, COUNT(*) FILTER (WHERE r.reviewstatus='blocked')::int AS blocked,
+            COALESCE(SUM(o.totalamount) FILTER (WHERE r.reviewstatus='blocked'),0)::numeric AS blockedvalue,
+            COALESCE(SUM(o.totalamount) FILTER (WHERE r.reviewstatus='pending'),0)::numeric AS pendingvalue,
+            COALESCE(SUM(o.totalamount) FILTER (WHERE r.reviewstatus='cleared'),0)::numeric AS clearedvalue,
+            AVG(EXTRACT(EPOCH FROM (r.reviewedat - o.orderdate))/3600) FILTER (WHERE r.reviewedat IS NOT NULL) AS avghours
+       FROM order_risk r JOIN orders o ON o.orderid=r.orderid WHERE ${W}`, [days]);
+  // Pending is a "now" figure: the whole queue, not just this window.
+  const pend = await one(
+    `SELECT COUNT(*)::int AS n, COUNT(*) FILTER (WHERE o.orderdate < NOW() - INTERVAL '24 hours')::int AS over24,
+            MAX(EXTRACT(EPOCH FROM (NOW() - o.orderdate))/3600) AS oldesthours
+       FROM order_risk r JOIN orders o ON o.orderid=r.orderid WHERE r.reviewstatus='pending'`);
+
+  // Which rules fire, and how often the admin agreed with them (blocked / (blocked + cleared)).
+  const rows = await query(`SELECT r.reasons, r.reviewstatus FROM order_risk r JOIN orders o ON o.orderid=r.orderid WHERE ${W}`, [days]);
+  const rules = {};
+  for (const r of rows) {
+    let rs = []; try { rs = JSON.parse(r.reasons || '[]'); } catch { /* ignore */ }
+    for (const x of rs) {
+      const k = (rules[x.code] ||= { code: x.code, fired: 0, blocked: 0, cleared: 0, pending: 0 });
+      k.fired++;
+      if (r.reviewstatus === 'blocked') k.blocked++; else if (r.reviewstatus === 'cleared') k.cleared++; else if (r.reviewstatus === 'pending') k.pending++;
+    }
+  }
+  const ruleList = Object.values(rules).map(k => ({ ...k, agreedpct: k.blocked + k.cleared ? Math.round(100 * k.blocked / (k.blocked + k.cleared)) : null }))
+    .sort((a, b) => b.fired - a.fired);
+
+  // Did the orders that were NOT stopped go wrong anyway? Low-risk orders and flagged-but-cleared orders, side by side.
+  const outcomes = await query(
+    `SELECT CASE WHEN r.reviewstatus='none' THEN 'low' WHEN r.reviewstatus='cleared' THEN 'cleared' ELSE NULL END AS grp,
+            COUNT(*)::int AS orders,
+            COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM cod_collections cc WHERE cc.orderid=o.orderid AND cc.status='not_collected'))::int AS codfailed,
+            COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM return_requests rr WHERE rr.orderid=o.orderid AND rr.status NOT IN ('cancelled','rejected_final')))::int AS returned,
+            COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM return_requests rr WHERE rr.orderid=o.orderid AND rr.reason='not_received' AND rr.status NOT IN ('cancelled','rejected_final')))::int AS notreceived
+       FROM order_risk r JOIN orders o ON o.orderid=r.orderid
+      WHERE ${W} AND r.reviewstatus IN ('none','cleared') GROUP BY 1`, [days]);
+  const trend = await query(
+    `SELECT to_char(date_trunc('day', o.orderdate),'YYYY-MM-DD') AS day, COUNT(*)::int AS scored,
+            COUNT(*) FILTER (WHERE r.level <> 'low')::int AS flagged, COUNT(*) FILTER (WHERE r.reviewstatus='blocked')::int AS blocked
+       FROM order_risk r JOIN orders o ON o.orderid=r.orderid WHERE ${W} GROUP BY 1 ORDER BY 1`, [days]);
+  const customers = await query(
+    `SELECT c.customerid, c.firstname, c.lastname, c.email, COUNT(*)::int AS flagged,
+            COUNT(*) FILTER (WHERE r.reviewstatus='blocked')::int AS blocked, SUM(o.totalamount)::numeric AS value
+       FROM order_risk r JOIN orders o ON o.orderid=r.orderid JOIN customers c ON c.customerid=o.customerid
+      WHERE ${W} AND r.level <> 'low' GROUP BY c.customerid, c.firstname, c.lastname, c.email
+     HAVING COUNT(*) >= 2 ORDER BY COUNT(*) FILTER (WHERE r.reviewstatus='blocked') DESC, COUNT(*) DESC, SUM(o.totalamount) DESC LIMIT 10`, [days]);
+
+  const reviewed = f.cleared + f.blocked;
+  ok(res, {
+    days,
+    funnel: { scored: f.scored, low: f.low, medium: f.medium, high: f.high, flagged: f.medium + f.high, pending: f.pending, cleared: f.cleared, blocked: f.blocked,
+              blockRatePct: reviewed ? Math.round(100 * f.blocked / reviewed) : null },
+    money: { blocked: Number(f.blockedvalue), pending: Number(f.pendingvalue), cleared: Number(f.clearedvalue) },
+    queue: { pendingNow: pend.n, overOneDay: pend.over24, oldestHours: pend.oldesthours === null ? null : Math.round(Number(pend.oldesthours)),
+             avgReviewHours: f.avghours === null ? null : Math.round(Number(f.avghours) * 10) / 10 },
+    rules: ruleList,
+    outcomes: Object.fromEntries(outcomes.filter(o => o.grp).map(o => [o.grp, { orders: o.orders, codFailed: o.codfailed, returned: o.returned, notReceived: o.notreceived }])),
+    trend, customers, limits: LIMITS(),
+  });
+}));
+
 module.exports = router;
