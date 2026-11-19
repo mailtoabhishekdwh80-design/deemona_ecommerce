@@ -180,5 +180,23 @@ cron.schedule('0 4 * * *', async () => {
   catch (e) { console.error('[CRON] monitor cleanup error:', e.message); monitor.jobDone('monitor cleanup', e); }
 });
 
-const start = () => console.log('✅  Cron jobs started (9 schedules active)');
+const start = () => console.log('✅  Cron jobs started (12 schedules active)');
+// ── 10. Check unfinished refunds with the gateway (every 30 minutes) ──
+cron.schedule('*/30 * * * *', async () => {
+  try { const r = await require('./adminAuto').syncRefunds(); if (r.checked) console.log('[CRON] refund sync:', JSON.stringify(r)); monitor.jobDone('refund sync'); }
+  catch (e) { console.error('[CRON] refund sync error:', e.message); monitor.jobDone('refund sync', e); }
+});
+
+// ── 11. Close quiet support tickets (5AM daily) ──
+cron.schedule('0 5 * * *', async () => {
+  try { const r = await require('./adminAuto').closeStaleTickets(); if (r.closed || r.resolved) console.log('[CRON] ticket tidy:', JSON.stringify(r)); monitor.jobDone('ticket tidy'); }
+  catch (e) { console.error('[CRON] ticket tidy error:', e.message); monitor.jobDone('ticket tidy', e); }
+});
+
+// ── 12. Morning summary email (8:30AM India time daily; the server clock is UTC, so 03:00 UTC) ──
+cron.schedule('0 3 * * *', async () => {
+  try { await require('./adminAuto').sendDigest(); monitor.jobDone('daily digest'); }
+  catch (e) { console.error('[CRON] daily digest error:', e.message); monitor.jobDone('daily digest', e); }
+});
+
 module.exports = { start };

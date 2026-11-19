@@ -5,6 +5,7 @@ import { useAuth } from "../../context/AuthContext.jsx";
 const NAV = [
   { label: "Dashboard",  path: "/admin",            icon: "grid" },
   { label: "Products",   path: "/admin/products",   icon: "box" },
+  { label: "Needs you",  path: "/admin/today",      icon: "check" },
   { label: "Orders",     path: "/admin/orders",     icon: "list" },
   { label: "Customers",  path: "/admin/customers",  icon: "users" },
   { label: "Inventory",  path: "/admin/inventory",  icon: "layers" },

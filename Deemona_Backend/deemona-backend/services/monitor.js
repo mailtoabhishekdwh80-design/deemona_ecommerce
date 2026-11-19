@@ -92,7 +92,7 @@ function jobDone(name, err) {
 }
 
 // How often each job should run (minutes). A job that has run before but is more than 2x overdue is flagged.
-const JOBS = { 'auto-cancel': 5, 'abandoned cart': 360, 'low stock': 1440, 'birthday': 1440, 'tier sync': 1440, 'token cleanup': 1440, 'SLA check': 1440, 'monitor alerts': 15, 'monitor cleanup': 1440 };
+const JOBS = { 'auto-cancel': 5, 'abandoned cart': 360, 'low stock': 1440, 'birthday': 1440, 'tier sync': 1440, 'token cleanup': 1440, 'SLA check': 1440, 'monitor alerts': 15, 'monitor cleanup': 1440, 'refund sync': 30, 'ticket tidy': 1440, 'daily digest': 1440 };
 
 // ── setup checks (configuration only; values are never shown) ──
 function setupChecks() {

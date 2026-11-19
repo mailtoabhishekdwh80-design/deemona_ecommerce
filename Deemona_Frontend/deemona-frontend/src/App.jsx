@@ -41,6 +41,7 @@ const AdminSpecs     = lazy(() => import('./pages/admin/Specs.jsx'));
 const AdminCod       = lazy(() => import('./pages/admin/Cod.jsx'));
 const AdminFraud     = lazy(() => import('./pages/admin/Fraud.jsx'));
 const AdminReconcile = lazy(() => import('./pages/admin/Reconciliation.jsx'));
+const AdminToday = lazy(() => import('./pages/admin/Today.jsx'));
 const AdminSupport = lazy(() => import('./pages/admin/Support.jsx'));
 const AdminMonitor = lazy(() => import('./pages/admin/Monitoring.jsx'));
 const AdminAuditLog  = lazy(() => import('./pages/admin/AuditLog.jsx'));
@@ -132,6 +133,7 @@ export default function App() {
               <Route path="cod"       element={<AdminCod />} />
               <Route path="fraud"     element={<AdminFraud />} />
               <Route path="reconciliation" element={<AdminReconcile />} />
+              <Route path="today" element={<AdminToday />} />
               <Route path="support" element={<AdminSupport />} />
               <Route path="monitoring" element={<AdminMonitor />} />
               <Route path="audit-log" element={<AdminAuditLog />} />

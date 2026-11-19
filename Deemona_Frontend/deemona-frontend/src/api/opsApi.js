@@ -75,3 +75,8 @@ export const supportApi = {
   reply:  (id, message, internal = false) => un(sharedApi.post(`/admin/support/${id}/reply`, { message, internal })),
   update: (id, body) => un(sharedApi.patch(`/admin/support/${id}`, body)),
 };
+
+export const todayApi = {
+  get:        () => un(sharedApi.get('/admin/today')),
+  sendDigest: () => un(sharedApi.post('/admin/today/send-digest', {})),
+};
