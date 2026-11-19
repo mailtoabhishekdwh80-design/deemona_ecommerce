@@ -297,6 +297,7 @@ export default function ChatWidget() {
   const endRef = useRef(null);
   const recogRef = useRef(null);
   const messagesRef = useRef(messages);
+  const sendRef = useRef(null);
 
   // Every change to the chat goes through here so the latest list is always available, even inside callbacks
   // created before a sign-in or a streamed reply arrived.
@@ -315,6 +316,19 @@ export default function ChatWidget() {
 
   // Stop any mic/speech activity if the widget closes or unmounts.
   useEffect(() => () => { recogRef.current?.stop(); window.speechSynthesis?.cancel(); }, []);
+
+  useEffect(() => {
+    window.__deemonaAi = enabled;
+    if (enabled) window.dispatchEvent(new Event('deemona:ai-ready'));
+    const onAsk = e => {
+      const q = String(e?.detail?.text || '').trim();
+      if (!q) return;
+      setOpen(true);
+      setTimeout(() => sendRef.current && sendRef.current(q), 80);
+    };
+    window.addEventListener('deemona:ask', onAsk);
+    return () => window.removeEventListener('deemona:ask', onAsk);
+  }, [enabled]);
 
   if (!enabled || pathname.startsWith('/admin')) return null;
 
@@ -443,6 +457,8 @@ export default function ChatWidget() {
       setStatus('');
     }
   };
+
+  sendRef.current = send;   // lets other pages open the assistant with a question
 
   const reset = () => { messagesRef.current = [WELCOME]; setMessages([WELCOME]); setInput(''); };
 

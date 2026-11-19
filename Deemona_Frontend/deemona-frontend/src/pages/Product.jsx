@@ -7,6 +7,7 @@ import { useToast } from '../context/ToastContext.jsx';
 import { Wishlist } from '../api/index.js';
 import ProductCard from '../components/ProductCard.jsx';
 import Spinner from '../components/Spinner.jsx';
+import MiniCartRail from '../components/MiniCartRail.jsx';
 
 export default function Product() {
   const { id } = useParams();
@@ -24,6 +25,12 @@ export default function Product() {
   const [adding, setAdding]     = useState(false);
   const [submitting, setSub]    = useState(false);
   const [newRev, setNewRev]     = useState({ Rating: 5, Comment: '' });
+  const [aiOn, setAiOn]         = useState(() => Boolean(typeof window !== 'undefined' && window.__deemonaAi));
+  useEffect(() => {
+    const on = () => setAiOn(true);
+    window.addEventListener('deemona:ai-ready', on);
+    return () => window.removeEventListener('deemona:ai-ready', on);
+  }, []);
 
   useEffect(() => {
     let off = false;
@@ -62,6 +69,8 @@ export default function Product() {
   })();
   const discount = MRP > Price ? Math.round((MRP - Price) / MRP * 100) : 0;
   const inStock  = StockQuantity > 0;
+  const specObj = (() => { try { const v = g('Specs'); const o = typeof v === 'string' ? JSON.parse(v) : v; return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; } catch { return {}; } })();
+  const highlights = g('SpecsStatus') === 'verified' ? Object.entries(specObj).filter(([k, v]) => k && v).slice(0, 6) : [];
   const aboutBullets = String(Description || '').split(/\r?\n|(?<=[.!?])\s+(?=[A-Z0-9])/).map(t => t.trim()).filter(t => t.length > 2).slice(0, 8);
 
   const handleAdd = async () => {
@@ -101,7 +110,8 @@ export default function Product() {
   const stars = n => '★'.repeat(Math.min(5, Math.max(0, n))) + '☆'.repeat(5 - Math.min(5, Math.max(0, n)));
 
   return (
-    <div className="page-enter" style={{ background: '#fff' }}>
+    <div className="page-enter pd-root" style={{ background: '#fff' }}>
+      <MiniCartRail />
       {/* Breadcrumb */}
       <div style={{ background: 'var(--white)', borderBottom: '1px solid var(--border)', padding: '12px 0' }}>
         <div className="container" style={{ display: 'flex', gap: 8, fontSize: 13, color: 'var(--muted)', flexWrap: 'wrap' }}>
@@ -160,14 +170,43 @@ export default function Product() {
             </div>
 
             <div className="pd-perks">
-              {[['🚚', 'Free delivery', 'on orders of ₹499 or more'], ['↩', 'Easy returns', 'for delivered items'], ['🔒', 'Secure payment', 'Razorpay, Stripe or Cash on Delivery']].map(([ic, t, d]) => (
+              {[['🚚', 'Free delivery', 'on orders of ₹499 or more'], ['↩', 'Easy returns', 'on delivered items'], ['💵', 'Pay on Delivery', 'Cash on Delivery available'], ['🔒', 'Secure payment', 'Razorpay or Stripe']].map(([ic, t, d]) => (
                 <div key={t} style={{ textAlign: 'center', fontSize: 12, color: '#007185', lineHeight: 1.35 }}>
-                  <div style={{ fontSize: 22, marginBottom: 2 }} aria-hidden="true">{ic}</div>
+                  <div className="pd-perk-ic" aria-hidden="true">{ic}</div>
                   <div style={{ fontWeight: 600 }}>{t}</div>
                   <div style={{ color: 'var(--muted)' }}>{d}</div>
                 </div>
               ))}
             </div>
+
+            {highlights.length > 0 && (
+              <div style={{ padding: '14px 0 10px', borderBottom: '1px solid var(--border)' }}>
+                <h2 style={{ fontSize: 18, fontWeight: 700, margin: '0 0 8px', color: 'var(--ink)' }}>Top highlights</h2>
+                <ul style={{ listStyle: 'none', margin: 0, padding: 0, fontSize: 14, lineHeight: 1.5 }}>
+                  {highlights.map(([k, v]) => (
+                    <li key={k} style={{ display: 'flex', gap: 8, marginBottom: 4 }}>
+                      <span style={{ color: '#007185', fontWeight: 700 }} aria-hidden="true">✓</span>
+                      <span><strong>{k}:</strong> {String(v)}</span>
+                    </li>
+                  ))}
+                </ul>
+                <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 6 }}>Specifications checked by Deemona</div>
+              </div>
+            )}
+
+            {aiOn && (
+              <div style={{ padding: '14px 0', borderBottom: '1px solid var(--border)' }}>
+                <div style={{ fontWeight: 700, marginBottom: 8, color: '#007185' }}>✦ Ask Deemona AI</div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  {['What are the key features?', 'Is it good for everyday use?', 'How is the quality?'].map(q => (
+                    <button key={q} type="button" className="pd-chip"
+                      onClick={() => window.dispatchEvent(new CustomEvent('deemona:ask', { detail: { text: `About "${Name}": ${q}` } }))}>{q}</button>
+                  ))}
+                  <button type="button" className="pd-chip pd-chip-dark"
+                    onClick={() => window.dispatchEvent(new CustomEvent('deemona:ask', { detail: { text: `I have a question about "${Name}".` } }))}>Ask something else</button>
+                </div>
+              </div>
+            )}
 
             {aboutBullets.length > 0 && (
               <div style={{ paddingTop: 14, paddingBottom: 10, borderBottom: '1px solid var(--border)' }}>
@@ -313,10 +352,25 @@ export default function Product() {
 .pd-thumbs{display:flex;flex-direction:column;gap:8px}
 .pd-main{flex:1;min-height:420px;height:min(560px,68vh);display:flex;align-items:center;justify-content:center;background:#fff}
 .pd-main img{width:100%;height:100%;object-fit:contain}
-.pd-perks{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:14px 0;border-bottom:1px solid var(--border)}
+.pd-root,.pd-root button,.pd-root select,.pd-root input,.pd-root textarea{font-family:Arial,Helvetica,sans-serif}
+.pd-root{font-size:14px}
+.pd-perks{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:14px 0;border-bottom:1px solid var(--border)}
+.pd-perk-ic{width:44px;height:44px;border-radius:50%;background:#F0F2F2;display:flex;align-items:center;justify-content:center;font-size:20px;margin:0 auto 4px}
+.pd-chip{padding:8px 14px;border-radius:100px;border:none;background:#D7EBFB;color:#0F1111;font-size:14px;cursor:pointer}
+.pd-chip:hover{background:#c3e0f7}
+.pd-chip-dark{background:#0066C0;color:#fff}
+.pd-chip-dark:hover{background:#005299}
+.mcr{position:fixed;top:96px;right:0;bottom:0;width:112px;background:#fff;border-left:1px solid #D5D9D9;z-index:20;display:none;flex-direction:column;align-items:center;overflow:hidden}
+.mcr-head{padding:10px 6px;text-align:center;border-bottom:1px solid #D5D9D9;width:100%}
+.mcr-go{margin-top:6px;width:100%;padding:5px 4px;border-radius:100px;border:1px solid #D5D9D9;background:#fff;font-size:12px;cursor:pointer}
+.mcr-go:hover{background:#F7FAFA}
+.mcr-list{overflow-y:auto;width:100%;flex:1}
+.mcr-item{display:flex;flex-direction:column;align-items:center;gap:4px;padding:12px 6px;border-bottom:1px solid #E7E7E7}
+.mcr-qty{display:flex;align-items:center;border:2px solid #FFD814;border-radius:100px;padding:0 2px}
+@media(min-width:1320px){.mcr{display:flex}.pd-root{padding-right:112px}}
 .pd-buy{border:1px solid #D5D9D9;border-radius:8px;padding:16px;background:#fff;position:sticky;top:12px}
 @media(max-width:1100px){.pd-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.pd-buy{grid-column:1/-1;position:static}}
-@media(max-width:720px){.pd-grid{grid-template-columns:1fr}.pd-gallery{position:static;flex-direction:column-reverse}.pd-thumbs{flex-direction:row;flex-wrap:wrap}.pd-main{min-height:280px;height:320px}}
+@media(max-width:720px){.pd-perks{grid-template-columns:repeat(2,1fr)}.pd-grid{grid-template-columns:1fr}.pd-gallery{position:static;flex-direction:column-reverse}.pd-thumbs{flex-direction:row;flex-wrap:wrap}.pd-main{min-height:280px;height:320px}}
 `}</style>
     </div>
   );
