@@ -110,6 +110,11 @@ async function refundsQueue() {
   return { pending: r.pending, failed: r.failed, cancelledNotRefunded: cancelled, total: r.failed + cancelled, link: '/admin/reconciliation' };
 }
 
+async function shipmentsQueue() {
+  const list = await require('./tracking').problems();
+  return { total: list.length, items: list.slice(0, LIMIT), link: '/admin/orders' };
+}
+
 async function supportQueue() {
   const r = await one(`SELECT COUNT(*) FILTER (WHERE status IN ('open','in_progress','waiting_customer'))::int active,
       COUNT(*) FILTER (WHERE priority='urgent' AND status IN ('open','in_progress','waiting_customer'))::int urgent,
@@ -119,11 +124,11 @@ async function supportQueue() {
 
 async function queue() {
   const part = async (fn, empty) => { try { return await fn(); } catch (e) { console.error('[ADMIN-AUTO] queue part failed:', e.message); return { ...empty, error: true }; } };
-  const [returns, fraud, sellers, orders, refunds, support] = await Promise.all([
+  const [returns, fraud, sellers, orders, refunds, support, shipments] = await Promise.all([
     part(returnsQueue, { total: 0, items: [] }), part(fraudQueue, { total: 0, items: [] }), part(sellersQueue, { total: 0, items: [] }),
-    part(ordersQueue, { total: 0, late: 0 }), part(refundsQueue, { total: 0 }), part(supportQueue, { total: 0, urgent: 0 })]);
-  const needsYou = returns.total + fraud.total + sellers.total + refunds.total + support.total;
-  return { needsYou, returns, fraud, sellers, orders, refunds, support, generatedAt: new Date().toISOString() };
+    part(ordersQueue, { total: 0, late: 0 }), part(refundsQueue, { total: 0 }), part(supportQueue, { total: 0, urgent: 0 }), part(shipmentsQueue, { total: 0, items: [] })]);
+  const needsYou = returns.total + fraud.total + sellers.total + refunds.total + support.total + shipments.total;
+  return { needsYou, returns, fraud, sellers, orders, refunds, support, shipments, generatedAt: new Date().toISOString() };
 }
 
 // ── 4. Morning summary email ──
@@ -148,6 +153,7 @@ async function sendDigest() {
     q.fraud.total ? `• ${q.fraud.total} risky orders waiting for review before shipping` : null,
     q.sellers.total ? `• ${q.sellers.total} sellers waiting for approval` : null,
     q.refunds.total ? `• ${q.refunds.failed} failed refunds and ${q.refunds.cancelledNotRefunded} cancelled paid orders not refunded` : null,
+    q.shipments.total ? `• ${q.shipments.total} shipped parcels need attention (failed attempts, late or no update)` : null,
     q.support.total ? `• ${q.support.total} complaints not yet answered${q.support.urgent ? ` (${q.support.urgent} URGENT)` : ''}` : null,
     q.orders.total ? `${q.orders.total} orders are ready to ship${q.orders.late ? `, ${q.orders.late} waiting more than 2 days` : ''}.` : 'No orders waiting to ship.',
     alarms.length ? `Monitor: ${alarms.map(a => a.title).slice(0, 5).join('; ')}.` : 'Monitor: all clear.',

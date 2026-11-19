@@ -80,3 +80,8 @@ export const todayApi = {
   get:        () => un(sharedApi.get('/admin/today')),
   sendDigest: () => un(sharedApi.post('/admin/today/send-digest', {})),
 };
+
+export const trackingApi = {
+  get: orderId => un(sharedApi.get(`/orders/${orderId}/tracking`)),
+  add: (orderId, body) => un(sharedApi.post(`/admin/orders/${orderId}/tracking`, body)),
+};

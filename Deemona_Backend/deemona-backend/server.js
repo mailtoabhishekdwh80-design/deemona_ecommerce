@@ -104,6 +104,7 @@ app.use('/api',           missingRoutes);
 app.use('/api/ai', require('./routes/ai'));
 app.use('/api/reco',    require('./routes/reco'));
 app.use('/api/compare', require('./routes/compare'));
+app.use('/api', require('./routes/tracking'));                 // shipment timeline
 app.use('/api/admin/today', require('./routes/today'));       // the "needs you" queue
 app.use('/api/admin/support', require('./routes/support'));   // customer complaints raised by Deemona AI (admin)
 app.use('/api/admin/monitor', require('./routes/monitor'));   // health, alarms, errors, webhooks, jobs (admin)

@@ -594,6 +594,7 @@ router.patch('/admin/orders/:id/status', authenticate, adminOnly,
         [trackingNumber, carrier || null, status === 'shipped' ? 'shipped' : 'processing', orderId]
       );
     }
+    await require('../services/tracking').onOrderStatus(orderId, status, { actorId: req.user.id, note, receivedBy: req.body.receivedBy });   // timeline entry + shipped/delivered email
     ok(res, { message: `Order status updated to '${status}'` });
   })
 );

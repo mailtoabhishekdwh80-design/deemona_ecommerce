@@ -2,6 +2,8 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { Orders as OrdersAPI, Admin } from '../../api/index.js';
 import { useToast } from '../../context/ToastContext.jsx';
 import Spinner from '../../components/Spinner.jsx';
+import ShipmentTimeline from '../../components/ShipmentTimeline.jsx';
+import { trackingApi } from '../../api/opsApi.js';
 
 const STATUSES = ['pending','confirmed','processing','shipped','delivered','cancelled'];
 const STATUS_COLORS = {
@@ -37,6 +39,50 @@ function OrderNumbering({ toast }) {
   );
 }
 
+// Timeline of one order plus a form to add an in-between step (in transit, out for delivery, failed attempt, note).
+function TrackPanel({ orderId, onClose, onChanged, toast }) {
+  const [stage, setStage] = useState('in_transit');
+  const [location, setLocation] = useState('');
+  const [note, setNote] = useState('');
+  const [internal, setInternal] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [key, setKey] = useState(0);
+  const add = async () => {
+    setBusy(true);
+    try {
+      await trackingApi.add(orderId, { stage, location: location.trim() || null, note: note.trim() || null, visible: !internal });
+      toast('Step added', 'success'); setLocation(''); setNote(''); setKey(k => k + 1); onChanged && onChanged();
+    } catch (e) { toast(e?.error || e?.message || 'Could not add the step', 'error'); }
+    finally { setBusy(false); }
+  };
+  const inp = { fontSize: 13, padding: '7px 9px', border: '1px solid var(--border)', borderRadius: 6, background: 'var(--white)', color: 'var(--ink)', width: '100%', boxSizing: 'border-box' };
+  return (
+    <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.45)', zIndex: 1000, display: 'flex', justifyContent: 'flex-end' }} onClick={onClose}>
+      <div onClick={e => e.stopPropagation()} style={{ width: 420, maxWidth: '100%', background: 'var(--white)', color: 'var(--ink)', padding: 20, overflowY: 'auto' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+          <h3 style={{ margin: 0 }}>Order #{orderId} shipment</h3>
+          <button onClick={onClose} className="btn btn-outline btn-sm">Close</button>
+        </div>
+        <ShipmentTimeline orderId={orderId} admin refreshKey={key} />
+        <div style={{ borderTop: '1px solid var(--border)', marginTop: 12, paddingTop: 12, display: 'grid', gap: 8 }}>
+          <b style={{ fontSize: 13 }}>Add a step</b>
+          <select value={stage} onChange={e => setStage(e.target.value)} style={inp}>
+            <option value="in_transit">In transit</option>
+            <option value="out_for_delivery">Out for delivery</option>
+            <option value="attempt_failed">Delivery attempt failed</option>
+            <option value="note">Note only</option>
+          </select>
+          <input value={location} onChange={e => setLocation(e.target.value)} placeholder="Place (for example Pune hub)" maxLength={150} style={inp} />
+          <textarea value={note} onChange={e => setNote(e.target.value)} placeholder="What happened" maxLength={500} rows={2} style={inp} />
+          <label style={{ fontSize: 12 }}><input type="checkbox" checked={internal} onChange={e => setInternal(e.target.checked)} /> Internal only (customer will not see it)</label>
+          <button onClick={add} disabled={busy} className="btn btn-primary btn-sm">{busy ? 'Adding…' : 'Add step'}</button>
+          <span style={{ fontSize: 11, color: 'var(--muted)' }}>Steps can be added while the order is marked shipped. "Delivered" is set from the status menu.</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function AdminOrders() {
   const { add: toast } = useToast();
   const [orders,  setOrders]  = useState([]);
@@ -45,6 +91,7 @@ export default function AdminOrders() {
   const [page,    setPage]    = useState(1);
   const [total,   setTotal]   = useState(0);
   const [updating,setUpdating]= useState(null);
+  const [trackFor, setTrackFor] = useState(null);
   const LIMIT = 25;
 
   const load = useCallback(async () => {
@@ -64,9 +111,25 @@ export default function AdminOrders() {
   useEffect(() => { load(); }, [load]);
 
   const updateStatus = async (orderId, status) => {
+    const body = { status };
+    if (status === 'shipped') {
+      const tn = window.prompt('Courier tracking number (leave blank if you do not have it yet):');
+      if (tn === null) return;
+      if (tn.trim()) {
+        body.trackingNumber = tn.trim();
+        const cr = window.prompt('Courier name (for example Delhivery, DTDC, Blue Dart):');
+        if (cr === null) return;
+        if (cr.trim()) body.carrier = cr.trim();
+      }
+    }
+    if (status === 'delivered') {
+      const rb = window.prompt('Who received the parcel? (name, and relation if not the customer). Leave blank if unknown:');
+      if (rb === null) return;
+      if (rb.trim()) body.receivedBy = rb.trim();
+    }
     setUpdating(orderId);
     try {
-      await OrdersAPI.adminUpdate(orderId, { status });
+      await OrdersAPI.adminUpdate(orderId, body);
       toast(`Order #${orderId} → ${status}`, 'success');
       load();
     } catch (e) { toast(e?.error || 'Update failed', 'error'); }
@@ -136,6 +199,7 @@ export default function AdminOrders() {
                         >
                           {STATUSES.map(s => <option key={s} value={s} style={{ textTransform: 'capitalize' }}>{s}</option>)}
                         </select>
+                        <button onClick={() => setTrackFor(o.orderid)} className="btn btn-outline btn-sm" style={{ marginLeft: 8 }}>Track</button>
                       </td>
                     </tr>
                   );
@@ -153,6 +217,7 @@ export default function AdminOrders() {
           )}
         </div>
       )}
+      {trackFor && <TrackPanel orderId={trackFor} onClose={() => setTrackFor(null)} onChanged={load} toast={toast} />}
       <OrderNumbering toast={toast} />
     </div>
   );

@@ -171,6 +171,14 @@ async function alarms() {
     const r = await one("SELECT COUNT(*)::int AS n FROM orders WHERE status IN ('confirmed','processing') AND updatedat < NOW() - INTERVAL '3 days'");
     raise('orders_not_shipped', 'warn', r.n, 'Confirmed orders not shipped for 3+ days', 'Customers are waiting. Ship them or contact the customer.', link.orders);
   });
+  await check('shipments', async () => {
+    const list = await require('./tracking').problems();
+    const n = k => list.filter(x => x.issue === k).length;
+    raise('shipments_attempts', 'warn', n('attempts'), 'Parcels with 2 or more failed delivery attempts', 'Call the customer and the courier before it is sent back.', link.orders);
+    raise('shipments_late', 'warn', n('late'), 'Shipped parcels past their expected delivery date', 'Ask the courier for the parcel status and update the customer.', link.orders);
+    raise('shipments_ofd', 'warn', n('ofd_stuck'), 'Parcels "out for delivery" for more than a day', 'The delivery may have failed without an update. Check with the courier.', link.orders);
+    raise('shipments_stuck', 'warn', n('stuck'), 'Shipped parcels with no update for 48 hours', 'Add a tracking step, or ask the courier where it is.', link.orders);
+  });
   await check('shipped_overdue', async () => {
     const r = await one("SELECT COUNT(*)::int AS n FROM orders WHERE status='shipped' AND updatedat < NOW() - INTERVAL '10 days'");
     raise('shipped_overdue', 'warn', r.n, 'Shipped orders not delivered after 10 days', 'Ask the courier; the parcel may be lost.', link.orders);

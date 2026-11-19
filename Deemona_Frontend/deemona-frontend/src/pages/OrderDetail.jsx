@@ -4,6 +4,7 @@ import { Orders as OrdersAPI } from '../api/index.js';
 import { useToast } from '../context/ToastContext.jsx';
 import Spinner from '../components/Spinner.jsx';
 import ReturnsPanel from '../components/ReturnsPanel.jsx';
+import ShipmentTimeline from '../components/ShipmentTimeline.jsx';
 
 export default function OrderDetail() {
   const { id } = useParams();
@@ -164,6 +165,14 @@ export default function OrderDetail() {
                     </span>
                   </div>
                 )}
+              </div>
+            )}
+
+            {/* Shipment timeline */}
+            {!isCancelled && ['shipped', 'delivered', 'returned', 'processing', 'confirmed'].includes(currentStatus) && (
+              <div style={C.box}>
+                <h2 style={C.h2}>Shipment updates</h2>
+                <ShipmentTimeline orderId={order.orderid || id} />
               </div>
             )}
 

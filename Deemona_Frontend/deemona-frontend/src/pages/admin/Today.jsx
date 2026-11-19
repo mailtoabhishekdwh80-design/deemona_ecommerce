@@ -42,13 +42,14 @@ export default function Today() {
   const digest = async () => { setBusy(true); try { const r = await todayApi.sendDigest(); toast(r.message || 'Summary sent', 'success'); } catch (e) { toast(e.message, 'error'); } finally { setBusy(false); } };
   if (!d) return <div style={{ color: C.muted }}>Loading…</div>;
   const { returns, fraud, sellers, orders, refunds, support } = d;
+  const shipments = d.shipments || { total: 0, items: [] };
   return (
     <div style={{ color: C.text }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
         <div>
           <h1 style={{ fontSize: 22, margin: '0 0 4px', color: C.text }}>Needs you</h1>
           <div style={{ color: C.muted, fontSize: 13, marginBottom: 14 }}>
-            {d.needsYou === 0 ? 'Nothing is waiting for a decision.' : `${d.needsYou} things are waiting for a decision.`} The system checks refunds, closes quiet tickets and emails you a summary each morning. Approvals stay with you.
+            {d.needsYou === 0 ? 'Nothing is waiting for a decision.' : `${d.needsYou} ${d.needsYou === 1 ? 'thing is' : 'things are'} waiting for a decision.`} The system checks refunds, closes quiet tickets and emails you a summary each morning. Approvals stay with you.
           </div>
         </div>
         <button style={btn} disabled={busy} onClick={digest}>{busy ? 'Sending…' : 'Email me this summary now'}</button>
@@ -71,6 +72,10 @@ export default function Today() {
 
       <Section title="Refunds needing action" total={refunds.total} link={refunds.link} nav={nav}
         note={`${refunds.pending} refunds are in progress (checked automatically every 30 minutes). ${refunds.failed} failed in the last 7 days. ${refunds.cancelledNotRefunded} cancelled paid orders have no refund.`} />
+
+      <Section title="Shipped parcels needing attention" total={shipments.total} link={shipments.link || '/admin/orders'} nav={nav} note="Failed attempts first, then late parcels, then ones with no update.">
+        {shipments.items.map(r => <Item key={r.orderId} title={`Order #${r.orderId} · ${r.customer}`} sub={`${r.detail} · ${inr(r.value)} · ${r.method}${r.carrier ? ' · ' + r.carrier : ''}`} suggestion="Check with the courier, then add a step on the order's Track panel." flags={[]} />)}
+      </Section>
 
       <Section title="Orders ready to ship" total={orders.total} link={orders.link} nav={nav}
         note={orders.total ? `${orders.late} waiting more than 2 days. Orders held for fraud review are not counted here.` : 'Nothing waiting to ship.'} />
