@@ -20,14 +20,14 @@ export default function Product() {
   const [loading, setLoading]   = useState(true);
   const [imgIdx, setImgIdx]     = useState(0);
   const [qty, setQty]           = useState(1);
-  const [tab, setTab]           = useState('desc');
+  const [tab, setTab]           = useState('reviews');
   const [adding, setAdding]     = useState(false);
   const [submitting, setSub]    = useState(false);
   const [newRev, setNewRev]     = useState({ Rating: 5, Comment: '' });
 
   useEffect(() => {
     let off = false;
-    setLoading(true); setProduct(null); setImgIdx(0); setQty(1); setTab('desc');
+    setLoading(true); setProduct(null); setImgIdx(0); setQty(1); setTab('reviews');
     window.scrollTo?.(0, 0);
     Products.get(id)
       .then(r => { if (!off) setProduct(r?.data ?? null); })
@@ -62,6 +62,7 @@ export default function Product() {
   })();
   const discount = MRP > Price ? Math.round((MRP - Price) / MRP * 100) : 0;
   const inStock  = StockQuantity > 0;
+  const aboutBullets = String(Description || '').split(/\r?\n|(?<=[.!?])\s+(?=[A-Z0-9])/).map(t => t.trim()).filter(t => t.length > 2).slice(0, 8);
 
   const handleAdd = async () => {
     if (!isAuthed) { navigate('/auth'); return; }
@@ -100,7 +101,7 @@ export default function Product() {
   const stars = n => '★'.repeat(Math.min(5, Math.max(0, n))) + '☆'.repeat(5 - Math.min(5, Math.max(0, n)));
 
   return (
-    <div className="page-enter">
+    <div className="page-enter" style={{ background: '#fff' }}>
       {/* Breadcrumb */}
       <div style={{ background: 'var(--white)', borderBottom: '1px solid var(--border)', padding: '12px 0' }}>
         <div className="container" style={{ display: 'flex', gap: 8, fontSize: 13, color: 'var(--muted)', flexWrap: 'wrap' }}>
@@ -130,14 +131,14 @@ export default function Product() {
             )}
             <div className="pd-main">
               {images[imgIdx]
-                ? <img src={images[imgIdx]} alt={Name} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }}/>
+                ? <img src={images[imgIdx]} alt={Name} />
                 : <div style={{ color: 'var(--muted)', fontSize: 14 }}>No image available</div>}
             </div>
           </div>
 
           {/* Details */}
           <div className="pd-info">
-            <h1 style={{ fontSize: 'clamp(20px,2.2vw,26px)', fontWeight: 500, lineHeight: 1.35, margin: '0 0 6px', color: 'var(--ink)' }}>{Name}</h1>
+            <h1 style={{ fontSize: 'clamp(21px,2.4vw,28px)', fontWeight: 400, lineHeight: 1.3, margin: '0 0 6px', color: 'var(--ink)' }}>{Name}</h1>
             {Brand && <div style={{ fontSize: 14, marginBottom: 6 }}><span style={{ color: 'var(--muted)' }}>Brand: </span><span style={{ color: '#007185', fontWeight: 600 }}>{Brand}</span></div>}
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, paddingBottom: 12, borderBottom: '1px solid var(--border)' }}>
@@ -167,6 +168,15 @@ export default function Product() {
                 </div>
               ))}
             </div>
+
+            {aboutBullets.length > 0 && (
+              <div style={{ paddingTop: 14, paddingBottom: 10, borderBottom: '1px solid var(--border)' }}>
+                <h2 style={{ fontSize: 18, fontWeight: 700, margin: '0 0 8px', color: 'var(--ink)' }}>About this item</h2>
+                <ul style={{ margin: 0, paddingLeft: 20, fontSize: 14, lineHeight: 1.55, color: 'var(--ink)' }}>
+                  {aboutBullets.map((t, i) => <li key={i} style={{ marginBottom: 4 }}>{t}</li>)}
+                </ul>
+              </div>
+            )}
 
             {(SKU || Weight || tagList.length > 0) && (
               <div style={{ paddingTop: 12, fontSize: 13, display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '4px 16px' }}>
@@ -218,7 +228,7 @@ export default function Product() {
         <div id="reviews" />
         {/*  Tabs: Description / Reviews  */}
         <div style={{ borderBottom: '2px solid var(--border)', display: 'flex', gap: 0, marginBottom: 32 }}>
-          {[['desc', 'Description'], ['reviews', `Reviews (${reviews.length})`]].map(([key, label]) => (
+          {[['reviews', `Customer reviews (${reviews.length})`]].map(([key, label]) => (
             <button key={key} onClick={() => setTab(key)} style={{ padding: '12px 24px', fontSize: 14, fontWeight: 600, background: 'none', border: 'none', cursor: 'pointer', borderBottom: tab === key ? '2px solid var(--gold)' : '2px solid transparent', color: tab === key ? 'var(--gold)' : 'var(--sub)', marginBottom: -2, transition: 'all .15s' }}>
               {label}
             </button>
@@ -301,7 +311,8 @@ export default function Product() {
 .pd-grid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) 280px;gap:28px;margin-bottom:40px;align-items:start}
 .pd-gallery{display:flex;gap:12px;position:sticky;top:12px}
 .pd-thumbs{display:flex;flex-direction:column;gap:8px}
-.pd-main{flex:1;min-height:380px;height:min(520px,60vh);display:flex;align-items:center;justify-content:center;background:#fff;border-radius:8px}
+.pd-main{flex:1;min-height:420px;height:min(560px,68vh);display:flex;align-items:center;justify-content:center;background:#fff}
+.pd-main img{width:100%;height:100%;object-fit:contain}
 .pd-perks{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:14px 0;border-bottom:1px solid var(--border)}
 .pd-buy{border:1px solid #D5D9D9;border-radius:8px;padding:16px;background:#fff;position:sticky;top:12px}
 @media(max-width:1100px){.pd-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.pd-buy{grid-column:1/-1;position:static}}
