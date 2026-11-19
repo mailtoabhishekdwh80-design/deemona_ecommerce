@@ -53,6 +53,16 @@ const send = async ({ to, subject, html }) => {
 };
 
 const EmailService = {
+  // Plain security notice for an admin account (sign-in, lock-out, two-factor changes).
+  // Also goes to SECURITY_ALERT_EMAIL when that is set, so an owner can be told on a second mailbox.
+  async sendSecurityAlert({ to, subject, heading, lines = [] }) {
+    const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const html = base(subject, `<h2>${esc(heading)}</h2>${lines.map(l => `<p>${esc(l)}</p>`).join('')}`);
+    const extra = process.env.SECURITY_ALERT_EMAIL && process.env.SECURITY_ALERT_EMAIL.toLowerCase() !== String(to).toLowerCase() ? process.env.SECURITY_ALERT_EMAIL : null;
+    await send({ to, subject, html });
+    if (extra) await send({ to: extra, subject, html }).catch(() => {});
+  },
+
   async sendWelcome(customer) {
     await send({
       to: customer.Email,

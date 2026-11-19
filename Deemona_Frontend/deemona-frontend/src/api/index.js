@@ -79,6 +79,11 @@ export const Auth = {
   disable2FA:     body => api.delete('/auth/2fa', { data: body }),
   adminLogin:     body => api.post('/auth/admin/login', body),
   adminMe:        ()   => api.get('/auth/admin/me'),
+  admin2faStatus: ()   => api.get('/auth/admin/2fa/status'),
+  admin2faSetup:  ()   => api.post('/auth/admin/2fa/setup'),
+  admin2faVerify: body => api.post('/auth/admin/2fa/verify', body),
+  admin2faCodes:  body => api.post('/auth/admin/2fa/backup-codes', body),
+  admin2faDisable:body => api.post('/auth/admin/2fa/disable', body),
 };
 
 // ═══════════════════════════════════════════════════════════

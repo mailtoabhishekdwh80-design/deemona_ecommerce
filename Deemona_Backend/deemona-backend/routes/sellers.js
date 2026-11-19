@@ -20,6 +20,7 @@ const bcrypt = require('bcryptjs');
 const { body, param, query: q } = require('express-validator');
 const { query } = require('../services/sql');
 const { ok, fail, wrap, validate, authenticate, adminOnly, limiters, toInt, paginate } = require('../middleware');
+const audit = require('../services/audit');
 const files = require('../services/fileStore');
 
 const SELLER_SECRET = process.env.SELLER_JWT_SECRET || ((process.env.JWT_SECRET || 'deemona-change-in-production') + ':seller');
@@ -382,8 +383,10 @@ router.post('/admin/commission-rules', authenticate, financeAdmin,
     // One active rule per (category, seller) scope: retire the previous one.
     await query(`UPDATE commission_rules SET active=false WHERE active AND categoryid IS NOT DISTINCT FROM $1 AND sellerid IS NOT DISTINCT FROM $2`,
       [categoryId ?? null, sellerId ?? null]);
-    ok(res, await one('INSERT INTO commission_rules(categoryid,sellerid,ratepercent) VALUES($1,$2,$3) RETURNING *',
-      [categoryId ?? null, sellerId ?? null, ratePercent]), 201);
+    const rule = await one('INSERT INTO commission_rules(categoryid,sellerid,ratepercent) VALUES($1,$2,$3) RETURNING *',
+      [categoryId ?? null, sellerId ?? null, ratePercent]);
+    await audit.record(req, { action: 'commission.rule_set', entityType: 'commission_rule', entityId: rule.ruleid, after: { ratePercent: Number(ratePercent), categoryId: categoryId ?? null, sellerId: sellerId ?? null } });
+    ok(res, rule, 201);
   }));
 
 // Which rate would apply to this seller/category right now (seller rule > category rule > platform default)?
@@ -400,6 +403,7 @@ router.delete('/admin/commission-rules/:id', authenticate, financeAdmin, [param(
   if (!rule) return fail(res, 'Rule not found', 404);
   if (rule.categoryid === null && rule.sellerid === null) return fail(res, 'The platform default rule cannot be removed. Set a new default rate instead.', 400);
   await query('UPDATE commission_rules SET active=false WHERE ruleid=$1', [rule.ruleid]);
+  await audit.record(req, { action: 'commission.rule_removed', entityType: 'commission_rule', entityId: rule.ruleid, before: { categoryId: rule.categoryid, sellerId: rule.sellerid } });
   ok(res, { message: 'Rule removed. Future earnings use the next rule that applies.' });
 }));
 
@@ -443,6 +447,7 @@ router.post('/admin/ledger/accrue', authenticate, financeAdmin, wrap(async (req,
     `SELECT entryid, sellerid, orderid, sellernet FROM seller_ledger WHERE status='settled'
        AND (orderid IN (SELECT orderid FROM orders WHERE status IN ('returned','refunded','cancelled'))
             OR orderitemid IN (SELECT orderitemid FROM orderitems WHERE fulfillmentstatus IN ('returned','cancelled')))`);
+  await audit.record(req, { action: 'ledger.accrued', entityType: 'seller_ledger', entityId: null, after: { posted, unrated, reversed: reversed.length, clawbackEntries: clawback.length } });
   ok(res, { posted, unrated, reversed: reversed.length, settledEntriesNeedingClawback: clawback,
             note: unrated ? 'Some entries are unrated: add a commission rule, then re-rate them manually.' : undefined });
 }));
@@ -466,6 +471,8 @@ router.post('/admin/settlements', authenticate, financeAdmin,
          UPDATE seller_ledger SET status='settled', settlementid=(SELECT settlementid FROM s)
          WHERE sellerid=$1 AND status='available' AND createdat::date BETWEEN $2 AND $3 RETURNING entryid)
        SELECT * FROM s`, [sellerId, periodStart, periodEnd, req.user.id]);
+    await audit.record(req, { action: 'settlement.created', entityType: 'settlement', entityId: s.settlementid, amount: s.netamount,
+      after: { sellerId, periodStart, periodEnd, gross: Number(s.grossamount), commission: Number(s.commissionamount), net: Number(s.netamount), entries: pre.n } });
     ok(res, s, 201);
   }));
 
@@ -475,6 +482,7 @@ router.get('/admin/settlements', authenticate, adminOnly, wrap(async (req, res) 
 router.post('/admin/settlements/:id/approve', authenticate, financeAdmin, [param('id').isInt()], validate, wrap(async (req, res) => {
   const s = await one(`UPDATE seller_settlements SET status='approved' WHERE settlementid=$1 AND status='draft' RETURNING *`, [toInt(req.params.id)]);
   if (!s) return fail(res, 'Draft settlement not found', 404);
+  await audit.record(req, { action: 'settlement.approved', entityType: 'settlement', entityId: s.settlementid, amount: s.netamount, before: { status: 'draft' }, after: { status: 'approved' } });
   ok(res, s);
 }));
 
@@ -484,6 +492,8 @@ router.post('/admin/settlements/:id/mark-paid', authenticate, financeAdmin,
     const s = await one(`UPDATE seller_settlements SET status='paid',payoutreference=$1,paidat=NOW() WHERE settlementid=$2 AND status='approved' RETURNING *`,
       [req.body.payoutReference, toInt(req.params.id)]);
     if (!s) return fail(res, 'Approved settlement not found', 404);
+    await audit.record(req, { action: 'settlement.paid', entityType: 'settlement', entityId: s.settlementid, amount: s.netamount,
+      before: { status: 'approved' }, after: { status: 'paid', payoutReference: req.body.payoutReference, sellerId: s.sellerid } });
     ok(res, s);
   }));
 
@@ -491,6 +501,7 @@ router.post('/admin/settlements/:id/cancel', authenticate, financeAdmin, [param(
   const s = await one(`UPDATE seller_settlements SET status='cancelled' WHERE settlementid=$1 AND status IN ('draft','approved') RETURNING *`, [toInt(req.params.id)]);
   if (!s) return fail(res, 'Cancellable settlement not found', 404);
   await query(`UPDATE seller_ledger SET status='available', settlementid=NULL WHERE settlementid=$1`, [s.settlementid]);
+  await audit.record(req, { action: 'settlement.cancelled', entityType: 'settlement', entityId: s.settlementid, amount: s.netamount, after: { status: 'cancelled', sellerId: s.sellerid } });
   ok(res, s);
 }));
 

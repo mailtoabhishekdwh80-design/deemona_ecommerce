@@ -20,6 +20,7 @@ const { body, param, query: q } = require('express-validator');
 const pool = require('../config/db');
 const { query } = require('../services/sql');
 const { ok, fail, wrap, validate, authenticate, adminOnly, limiters, toInt, paginate } = require('../middleware');
+const audit = require('../services/audit');
 
 const WINDOW_DAYS = Math.max(0, parseInt(process.env.RETURN_WINDOW_DAYS || '7', 10) || 7);
 const REASONS = ['damaged', 'wrong_item', 'not_as_described', 'not_received', 'changed_mind', 'other'];
@@ -402,6 +403,8 @@ router.post('/admin/:id/refund', limiters.write, authenticate, financeAdmin,
         if (clawback.length) await event(run, id, 'system', null, 'message', null,
           `Seller payout already settled for ${clawback.length} line(s): recover ₹${clawback.reduce((s, c) => s + num(c.sellernet), 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })} from the seller in the next settlement.`);
       }
+      await audit.record(req, { run, action: 'return.refund_recorded', entityType: 'return', entityId: id, amount,
+        before: { status: rr.status }, after: { status: 'refunded', reference: req.body.reference.trim(), orderId: rr.orderid, shippingRefunded, ledgerReversed: reversed, clawbackLines: clawback.length }, note: req.body.note || null });
       return { status: 'refunded', refunded: amount, ledgerReversed: reversed, clawback };
     });
     if (out.error) return fail(res, out.error, out.code);

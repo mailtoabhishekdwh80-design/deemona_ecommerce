@@ -21,13 +21,17 @@ export default function Auth({ mode }) {
   const { token } = useParams();
   const update = k => e => setForm(f => ({ ...f, [k]: e.target.value }));
 
+  const [needCode, setNeedCode] = useState(false);
+  const [code, setCode] = useState('');
   const handleLogin = async e => {
     e.preventDefault(); setLoading(true);
     try {
-      await login(form.email, form.password);
+      const r = await login(form.email, form.password, needCode ? code.trim() : undefined);
+      if (r?.requires2FA) { setNeedCode(true); setCode(''); toast('Enter the 6-digit code from your authenticator app', 'info'); return; }
+      if (r?.twoFactorSetupRequired) { toast('Set up two-factor sign-in to continue', 'info'); navigate('/admin/security', { replace: true }); return; }
       toast('Welcome back!', 'success');
       navigate(from, { replace: true });
-    } catch (err) { toast(err?.error || 'Sign in failed', 'error'); }
+    } catch (err) { toast(err?.error || 'Sign in failed', 'error'); if (needCode) setCode(''); }
     finally { setLoading(false); }
   };
 
@@ -149,6 +153,13 @@ export default function Auth({ mode }) {
                   <label style={{ fontSize: 13, fontWeight: 600, display: 'block', marginBottom: 4 }}>Password</label>
                   <input type="password" value={form.password} onChange={update('password')} placeholder="Enter password" required style={inputStyle}/>
                 </div>
+                {needCode && (
+                  <div style={{ marginBottom: 8 }}>
+                    <label style={{ fontSize: 13, fontWeight: 600, display: 'block', marginBottom: 4 }}>Authenticator code</label>
+                    <input value={code} onChange={e => setCode(e.target.value)} placeholder="6-digit code or backup code" autoFocus autoComplete="one-time-code" inputMode="text" required style={inputStyle}/>
+                    <div style={{ fontSize: 12, color: '#565959', marginTop: 4 }}>Lost your phone? Use one of your backup codes instead.</div>
+                  </div>
+                )}
                 <div style={{ textAlign: 'right', marginBottom: 16 }}>
                   <button type="button" style={linkStyle} onClick={() => setTab('forgot')}>Forgot password?</button>
                 </div>

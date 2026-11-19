@@ -40,6 +40,8 @@ const AdminReturns   = lazy(() => import('./pages/admin/Returns.jsx'));
 const AdminSpecs     = lazy(() => import('./pages/admin/Specs.jsx'));
 const AdminCod       = lazy(() => import('./pages/admin/Cod.jsx'));
 const AdminFraud     = lazy(() => import('./pages/admin/Fraud.jsx'));
+const AdminAuditLog  = lazy(() => import('./pages/admin/AuditLog.jsx'));
+const AdminSecurity  = lazy(() => import('./pages/admin/Security.jsx'));
 const SellerPortal   = lazy(() => import('./pages/seller/SellerPortal.jsx'));
 
 function RequireAuth({ children }) {
@@ -60,7 +62,8 @@ function RequireAdmin({ children }) {
 }
 
 function RedirectIfAuthed({ children }) {
-  const { isAuthed } = useAuth();
+  const { isAuthed, user } = useAuth();
+  if (user?.setupOnly) return <Navigate to="/admin/security" replace />;
   return isAuthed ? <Navigate to="/" replace /> : children;
 }
 
@@ -124,6 +127,8 @@ export default function App() {
               <Route path="specs"     element={<AdminSpecs />} />
               <Route path="cod"       element={<AdminCod />} />
               <Route path="fraud"     element={<AdminFraud />} />
+              <Route path="audit-log" element={<AdminAuditLog />} />
+              <Route path="security"  element={<AdminSecurity />} />
             </Route>
 
             <Route path="/legal/terms"   element={<Terms />} />

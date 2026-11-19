@@ -7,6 +7,7 @@
 // ============================================================
 'use strict';
 require('dotenv').config();
+require('./config/secrets').enforce();   // refuses to start in production with missing/default/shared signing secrets
 
 const express  = require('express');
 const cors     = require('cors');

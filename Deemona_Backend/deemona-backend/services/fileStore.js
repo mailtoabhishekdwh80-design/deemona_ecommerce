@@ -14,9 +14,11 @@ const multer = require('multer');
 const { query } = require('./sql');
 
 const MB = 1024 * 1024;
-const LIMITS = { kyc: 5 * MB, product_image: Math.round(1.5 * MB) };
+const LIMITS = { kyc: 5 * MB, cod_evidence: 5 * MB, product_image: Math.round(1.5 * MB) };
+const PRIVATE_KINDS = new Set(['kyc', 'cod_evidence']);      // encrypted at rest, never served publicly
 const ALLOWED = {
   kyc: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'],
+  cod_evidence: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'],
   product_image: ['image/jpeg', 'image/png', 'image/webp'],
 };
 
@@ -88,7 +90,7 @@ async function save({ kind, ownertype, ownerid, file }) {
   const fileid = crypto.randomUUID();
   const sha256 = crypto.createHash('sha256').update(file.buffer).digest('hex');
   let data = file.buffer, iv = null, tag = null, encrypted = false;
-  if (kind === 'kyc') {
+  if (PRIVATE_KINDS.has(kind)) {
     if (!encryptionReady()) throw Object.assign(new Error('Secure document storage is not configured yet. Please contact support.'), { status: 503 });
     const e = encrypt(file.buffer, fileid);
     data = e.data; iv = e.iv; tag = e.tag; encrypted = true;

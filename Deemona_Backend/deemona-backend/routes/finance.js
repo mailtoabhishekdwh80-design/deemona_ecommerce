@@ -16,6 +16,7 @@ const router = require('express').Router();
 const { body, param, query: q } = require('express-validator');
 const { query } = require('../services/sql');
 const { ok, fail, wrap, validate, authenticate } = require('../middleware');
+const audit = require('../services/audit');
 
 const TZ = process.env.REPORT_TZ || 'Asia/Kolkata';
 const MAX_DAYS = 366;
@@ -237,8 +238,11 @@ router.put('/shipping-costs/:orderId', authenticate, financeAdmin,
     const orderId = parseInt(req.params.orderId, 10), cost = num(req.body.cost), carrier = req.body.carrier || null;
     const exists = await query('SELECT 1 FROM orders WHERE orderid=$1', [orderId]);
     if (!exists.length) return fail(res, 'Order not found', 404);
+    const prevCost = (await query('SELECT carriercost FROM shipping WHERE orderid=$1 LIMIT 1', [orderId]))[0];
     const upd = await query('UPDATE shipping SET carriercost=$1, carrier=COALESCE($2,carrier), updatedat=NOW() WHERE orderid=$3 RETURNING shippingid', [cost, carrier, orderId]);
     if (!upd.length) await query("INSERT INTO shipping(orderid, shippingstatus, carrier, carriercost) VALUES($1,'pending',$2,$3)", [orderId, carrier, cost]);
+    await audit.record(req, { action: 'shipping.cost_entered', entityType: 'order', entityId: orderId, amount: cost,
+      before: prevCost ? { carrierCost: prevCost.carriercost === null ? null : Number(prevCost.carriercost) } : null, after: { carrierCost: cost, carrier } });
     ok(res, { orderid: orderId, carriercost: cost });
   }));
 

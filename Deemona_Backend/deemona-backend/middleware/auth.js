@@ -48,6 +48,10 @@ async function isTokenDenylisted(jti) {
   } catch (e) { console.error('[auth] denylist check failed (token accepted):', e.message); return false; }
 }
 
+// A "setup-only" token (issued to a privileged admin who has not set up two-factor yet) may reach only these paths.
+const SETUP_ONLY_OK = ['/api/auth/admin/2fa', '/api/auth/admin/me', '/api/auth/logout'];
+const setupRequired = res => res.status(403).json({ success:false, error:'Set up two-factor sign-in before using the admin panel', code:'2FA_SETUP_REQUIRED' });
+
 // Middleware: verify JWT access token
 const authenticate = async (req, res, next) => {
   const h = req.headers['authorization'];
@@ -57,6 +61,7 @@ const authenticate = async (req, res, next) => {
     if (await isTokenDenylisted(payload.jti)) {
       return res.status(401).json({ success:false, error:'Token has been revoked' });
     }
+    if (payload.scope === '2fa_setup' && !SETUP_ONLY_OK.some(p => (req.originalUrl || '').startsWith(p))) return setupRequired(res);
     req.user = payload;
     next();
   } catch {
@@ -69,7 +74,8 @@ const optionalAuth = async (req, res, next) => {
   const h = req.headers['authorization'];
   if (h?.startsWith('Bearer ')) {
     try {
-      req.user = jwt.verify(h.slice(7), ACCESS_SECRET);
+      const p = jwt.verify(h.slice(7), ACCESS_SECRET);
+      if (!p.scope) req.user = p;          // a setup-only token never counts as a signed-in user
     } catch {}
   }
   next();

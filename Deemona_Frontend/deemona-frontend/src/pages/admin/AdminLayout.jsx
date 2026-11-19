@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Link, useLocation, useNavigate, Outlet } from "react-router-dom";
+import { Link, useLocation, useNavigate, Outlet, Navigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext.jsx";
 
 const NAV = [
@@ -14,6 +14,8 @@ const NAV = [
   { label: "Fraud",      path: "/admin/fraud",      icon: "check" },
   { label: "Specs",      path: "/admin/specs",      icon: "check" },
   { label: "Reports",    path: "/admin/reports",    icon: "chart" },
+  { label: "Audit log",  path: "/admin/audit-log",  icon: "list" },
+  { label: "Security",   path: "/admin/security",   icon: "check" },
 ];
 
 const ICONS = {
@@ -32,6 +34,7 @@ export default function AdminLayout({ children }) {
   const navigate = useNavigate();
   const { user, logout } = useAuth();
   const [collapsed, setCollapsed] = useState(false);
+  if (user?.setupOnly && location.pathname !== '/admin/security') return <Navigate to="/admin/security" replace />;
 
   const handleLogout = async () => { await logout(); navigate("/"); };
 

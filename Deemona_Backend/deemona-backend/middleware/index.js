@@ -28,6 +28,9 @@ const validate = (req, res, next) => {
 // ── AUTH ───────────────────────────────────────────────────
 // Also rejects tokens revoked at logout (tokendenylist). If the lookup itself fails we accept the token
 // rather than lock everyone out, but we log it.
+// A "setup-only" token (privileged admin without two-factor yet) may reach only these paths.
+const SETUP_ONLY_OK = ['/api/auth/admin/2fa', '/api/auth/admin/me', '/api/auth/logout'];
+
 const authenticate = async (req, res, next) => {
   const h = req.headers['authorization'];
   if (!h?.startsWith('Bearer ')) return fail(res, 'Bearer token required', 401);
@@ -41,6 +44,8 @@ const authenticate = async (req, res, next) => {
       if (hit.length) return fail(res, 'Token has been revoked', 401);
     } catch (e) { console.error('[auth] denylist check failed (token accepted):', e.message); }
   }
+  if (payload.scope === '2fa_setup' && !SETUP_ONLY_OK.some(p => (req.originalUrl || '').startsWith(p)))
+    return res.status(403).json({ success: false, error: 'Set up two-factor sign-in before using the admin panel', code: '2FA_SETUP_REQUIRED' });
   req.user = payload;
   next();
 };
@@ -59,7 +64,9 @@ const selfOrAdmin = (paramKey = 'id') => (req, res, next) => {
 // ── RATE LIMITERS ──────────────────────────────────────────
 const limiters = {
   api:    rateLimit({ windowMs: 15*60*1000, max: 300, message: { success:false, error:'Too many requests, slow down.' } }),
-  auth:   rateLimit({ windowMs: 15*60*1000, max: 20,  message: { success:false, error:'Too many auth attempts.' } }),
+  // Login, password and token calls stay limited. Read-only "who am I" / 2FA-status checks run on every page load, so they are not counted.
+  auth:   rateLimit({ windowMs: 15*60*1000, max: 20,  message: { success:false, error:'Too many auth attempts.' },
+                      skip: req => req.method === 'GET' && /\/(admin\/)?(me|admin\/2fa\/status)\/?$/.test(req.path) }),
   write:  rateLimit({ windowMs:    60*1000, max: 60,  message: { success:false, error:'Write rate limit exceeded.' } }),
   search: rateLimit({ windowMs:    60*1000, max: 120, message: { success:false, error:'Search rate limit exceeded.' } }),
 };

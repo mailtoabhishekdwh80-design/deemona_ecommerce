@@ -21,7 +21,12 @@ export const codApi = {
   remit:       body => un(sharedApi.post('/cod/admin/remittances', body)),
   remittances: page => un(sharedApi.get('/cod/admin/remittances', { params: { page } })),
   remittance:  id => un(sharedApi.get(`/cod/admin/remittances/${id}`)),
-  resolve:     (id, note) => un(sharedApi.post(`/cod/admin/remittances/${id}/resolve`, { note })),
+  resolve:     (id, body) => un(sharedApi.post(`/cod/admin/remittances/${id}/resolve`, body)),
+  uploadEvidence: file => { const f = new FormData(); f.append('file', file); return un(sharedApi.post('/cod/admin/evidence', f, { headers: { 'Content-Type': 'multipart/form-data' } })); },
+  evidence:    fileId => sharedApi.get(`/cod/admin/evidence/${fileId}`, { responseType: 'blob' }),
+  adjustments: id => un(sharedApi.get(`/cod/admin/remittances/${id}/adjustments`)),
+  approve:     (adjId, note) => un(sharedApi.post(`/cod/admin/adjustments/${adjId}/approve`, { note })),
+  reject:      (adjId, note) => un(sharedApi.post(`/cod/admin/adjustments/${adjId}/reject`, { note })),
 };
 
 // Shrinks a photo in the browser before upload: longest side 1400px, JPEG. Keeps product images small (the server
@@ -44,4 +49,8 @@ export const uploadApi = {
   // admin product image -> { url }
   productImage: file => { const f = new FormData(); f.append('file', file);
     return un(sharedApi.post('/files/product-image', f, { headers: { 'Content-Type': 'multipart/form-data' } })); },
+};
+
+export const auditApi = {
+  list: params => un(sharedApi.get('/admin/audit-log', { params })),
 };

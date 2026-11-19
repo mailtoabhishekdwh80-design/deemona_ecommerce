@@ -121,7 +121,7 @@ function isAdminToken(req) {
   if (!h?.startsWith('Bearer ')) return false;
   try {
     const u = require('jsonwebtoken').verify(h.slice(7), process.env.JWT_SECRET || 'deemona-change-in-production');
-    return !!u.role && u.role !== 'customer';
+    return !!u.role && u.role !== 'customer' && !u.scope;     // a setup-only (two-factor pending) token is not an admin session
   } catch { return false; }
 }
 

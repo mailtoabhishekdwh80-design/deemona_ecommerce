@@ -10,6 +10,7 @@ const { query } = require('../services/sql');
 const { ok, fail, wrap, paginate, validate, authenticate, adminOnly, toInt } = require('../middleware');
 const PaymentService = require('../services/payment');
 const EmailService   = require('../services/email');
+const audit          = require('../services/audit');
 
 const one = async (sql, params) => (await query(sql, params))[0];
 const num = v => Math.round(parseFloat(v || 0) * 100) / 100;
@@ -348,6 +349,8 @@ router.post('/:id/refund', authenticate, adminOnly,
     await query('UPDATE payments SET paymentstatus=?, refundreference=?, refundamount=?, refunddate=NOW(), updatedat=NOW() WHERE paymentid=?',
       [isPartial ? 'partially_refunded' : 'refunded', refundRef, refundAmt, toInt(req.params.id)]);
     await query("UPDATE orders SET refundstatus='processing', updatedat=NOW() WHERE orderid=?", [pay.oid]);
+    await audit.record(req, { action: isPartial ? 'payment.refund_partial' : 'payment.refund', entityType: 'payment', entityId: toInt(req.params.id), amount: refundAmt,
+      before: { status: pay.paymentstatus, paid }, after: { status: isPartial ? 'partially_refunded' : 'refunded', refundReference: refundRef, gateway: pay.paymentgateway, orderId: pay.oid }, note: reason });
     ok(res, { refundReference:refundRef, amount:refundAmt, isPartial, estimatedDays: speed === 'optimum' ? 1 : 5, message:`Refund of ₹${refundAmt} initiated.` });
   })
 );
@@ -357,11 +360,14 @@ router.patch('/:id/status', authenticate, adminOnly,
   [param('id').isInt(), body('status').isIn(['pending','initiated','completed','failed','refunded','partially_refunded','cancelled'])], validate,
   wrap(async (req,res) => {
     const { status, transactionReference, gatewayResponse } = req.body;
+    const prev = await one('SELECT paymentstatus, amount, orderid FROM payments WHERE paymentid=?', [toInt(req.params.id)]);
     const upd = await query(
       `UPDATE payments SET paymentstatus=?, transactionreference=COALESCE(?,transactionreference), gatewayresponse=COALESCE(?,gatewayresponse),
               paymentdate=CASE WHEN ?='completed' THEN NOW() ELSE paymentdate END, updatedat=NOW() WHERE paymentid=? RETURNING orderid`,
       [status, transactionReference || null, gatewayResponse ? JSON.stringify(gatewayResponse) : null, status, toInt(req.params.id)]);
     if (!upd.length) return fail(res, 'Payment not found', 404);
+    await audit.record(req, { action: 'payment.status_change', entityType: 'payment', entityId: toInt(req.params.id), amount: prev?.amount,
+      before: { status: prev?.paymentstatus }, after: { status, transactionReference: transactionReference || undefined, orderId: upd[0].orderid } });
     if (status === 'completed') await query("UPDATE orders SET status='confirmed', updatedat=NOW() WHERE orderid=? AND status='pending'", [upd[0].orderid]);
     ok(res, { message:`Payment status updated to '${status}'` });
   })
