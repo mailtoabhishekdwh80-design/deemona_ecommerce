@@ -23,6 +23,9 @@ export default function MiniCartRail() {
       <div className="mcr-head">
         <div style={{ fontSize: 13 }}>Subtotal</div>
         <div style={{ fontSize: 15, fontWeight: 700, color: '#B12704' }}>{inr(subtotal)}</div>
+        <div style={{ fontSize: 11, lineHeight: 1.3, marginTop: 2, color: '#0F1111' }}>
+          {subtotal >= 499 ? <><b style={{ color: '#007600' }}>FREE delivery</b> on this order</> : 'FREE delivery on orders of ₹499 or more'}
+        </div>
         <button type="button" className="mcr-go" onClick={() => navigate('/cart')}>Go to Cart</button>
       </div>
       <div className="mcr-list">
