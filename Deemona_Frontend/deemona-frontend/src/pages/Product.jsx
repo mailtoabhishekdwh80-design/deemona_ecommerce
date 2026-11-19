@@ -97,7 +97,7 @@ export default function Product() {
     finally { setSub(false); }
   };
 
-  const stars = n => '*'.repeat(Math.min(5, Math.max(0, n))) + '-'.repeat(5 - Math.min(5, Math.max(0, n)));
+  const stars = n => '★'.repeat(Math.min(5, Math.max(0, n))) + '☆'.repeat(5 - Math.min(5, Math.max(0, n)));
 
   return (
     <div className="page-enter">
@@ -105,95 +105,117 @@ export default function Product() {
       <div style={{ background: 'var(--white)', borderBottom: '1px solid var(--border)', padding: '12px 0' }}>
         <div className="container" style={{ display: 'flex', gap: 8, fontSize: 13, color: 'var(--muted)', flexWrap: 'wrap' }}>
           <span style={{ cursor: 'pointer', color: 'var(--gold)' }} onClick={() => navigate('/')}>Home</span>
-          <span></span>
+          <span>›</span>
           <span style={{ cursor: 'pointer', color: 'var(--gold)' }} onClick={() => navigate('/shop')}>Shop</span>
-          {CategoryName && <><span></span><span style={{ cursor: 'pointer', color: 'var(--gold)' }} onClick={() => navigate(`/shop/${CategoryName}`)}>{CategoryName}</span></>}
-          <span></span>
+          {CategoryName && <><span>›</span><span style={{ cursor: 'pointer', color: 'var(--gold)' }} onClick={() => navigate(`/shop/${CategoryName}`)}>{CategoryName}</span></>}
+          <span>›</span>
           <span style={{ color: 'var(--ink)' }}>{Name?.slice(0, 40)}</span>
         </div>
       </div>
 
-      <div className="container" style={{ padding: '40px 24px' }}>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 48, marginBottom: 56 }}>
+      <div className="container" style={{ padding: '24px 24px 40px' }}>
+        <div className="pd-grid">
 
-          {/*  Images  */}
-          <div>
-            <div style={{ background: 'var(--cream)', borderRadius: 16, overflow: 'hidden', aspectRatio: '1', marginBottom: 12, display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid var(--border)' }}>
-              {images[imgIdx] ? (
-                <img src={images[imgIdx]} alt={Name} style={{ width: '100%', height: '100%', objectFit: 'contain', padding: 16 }}/>
-              ) : <div style={{ fontSize: 72 }}>[Box]</div>}
-            </div>
+          {/* Gallery: thumbnails down the left, large image beside them */}
+          <div className="pd-gallery">
             {images.length > 1 && (
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <div className="pd-thumbs">
                 {images.map((img, i) => (
-                  <div key={i} onClick={() => setImgIdx(i)} style={{ width: 64, height: 64, borderRadius: 8, border: `2px solid ${i === imgIdx ? 'var(--gold)' : 'var(--border)'}`, cursor: 'pointer', overflow: 'hidden', background: 'var(--cream)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    {img ? <img src={img} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }}/> : <span style={{ fontSize: 24 }}>[Box]</span>}
-                  </div>
+                  <button key={i} type="button" onMouseEnter={() => setImgIdx(i)} onClick={() => setImgIdx(i)} aria-label={`Image ${i + 1}`}
+                    style={{ width: 56, height: 56, borderRadius: 8, padding: 2, cursor: 'pointer', overflow: 'hidden', background: '#fff', border: `2px solid ${i === imgIdx ? '#007185' : 'var(--border)'}`, boxShadow: i === imgIdx ? '0 0 0 2px #00718533' : 'none' }}>
+                    {img ? <img src={img} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain' }}/> : <span style={{ fontSize: 11, color: 'var(--muted)' }}>No image</span>}
+                  </button>
                 ))}
               </div>
             )}
+            <div className="pd-main">
+              {images[imgIdx]
+                ? <img src={images[imgIdx]} alt={Name} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }}/>
+                : <div style={{ color: 'var(--muted)', fontSize: 14 }}>No image available</div>}
+            </div>
           </div>
 
-          {/*  Details  */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            {Brand && <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--gold)', letterSpacing: '.1em', textTransform: 'uppercase' }}>{Brand}</div>}
-            <h1 style={{ fontFamily: 'var(--display)', fontSize: 'clamp(24px,3vw,36px)', fontWeight: 600, lineHeight: 1.2 }}>{Name}</h1>
+          {/* Details */}
+          <div className="pd-info">
+            <h1 style={{ fontSize: 'clamp(20px,2.2vw,26px)', fontWeight: 500, lineHeight: 1.35, margin: '0 0 6px', color: 'var(--ink)' }}>{Name}</h1>
+            {Brand && <div style={{ fontSize: 14, marginBottom: 6 }}><span style={{ color: 'var(--muted)' }}>Brand: </span><span style={{ color: '#007185', fontWeight: 600 }}>{Brand}</span></div>}
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <span style={{ color: 'var(--gold)', fontSize: 16 }}>{stars(Math.round(AverageRating || 0))}</span>
-              <span style={{ fontSize: 14, color: 'var(--sub)' }}>{Number(AverageRating)?.toFixed(1)} ({ReviewsCount} reviews)</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, paddingBottom: 12, borderBottom: '1px solid var(--border)' }}>
+              {Number(ReviewsCount) > 0 ? (<>
+                <span style={{ fontSize: 14, fontWeight: 600 }}>{Number(AverageRating).toFixed(1)}</span>
+                <span style={{ color: '#FFA41C', fontSize: 17, letterSpacing: 1 }} aria-label={`${Number(AverageRating).toFixed(1)} out of 5 stars`}>{stars(Math.round(AverageRating || 0))}</span>
+                <a href="#reviews" onClick={e => { e.preventDefault(); setTab('reviews'); document.getElementById('reviews')?.scrollIntoView({ behavior: 'smooth' }); }} style={{ fontSize: 14, color: '#007185' }}>{ReviewsCount} {Number(ReviewsCount) === 1 ? 'rating' : 'ratings'}</a>
+              </>) : <span style={{ fontSize: 13, color: 'var(--muted)' }}>No ratings yet</span>}
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'baseline', gap: 12 }}>
-              <span style={{ fontSize: 34, fontWeight: 800, color: 'var(--ink)' }}>Rs.{Number(Price)?.toLocaleString('en-IN')}</span>
-              {discount > 0 && <>
-                <span style={{ fontSize: 18, color: 'var(--muted)', textDecoration: 'line-through' }}>Rs.{Number(MRP)?.toLocaleString('en-IN')}</span>
-                <span style={{ background: 'var(--red-l)', color: 'var(--red)', fontSize: 13, fontWeight: 700, padding: '3px 10px', borderRadius: 6 }}>Save {discount}%</span>
-              </>}
+            <div style={{ padding: '12px 0', borderBottom: '1px solid var(--border)' }}>
+              {discount > 0 && <span style={{ display: 'inline-block', background: '#CC0C39', color: '#fff', fontSize: 12, fontWeight: 700, padding: '3px 8px', borderRadius: 2, marginBottom: 6 }}>Limited time deal</span>}
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
+                {discount > 0 && <span style={{ fontSize: 26, color: '#CC0C39', fontWeight: 300 }}>-{discount}%</span>}
+                <span style={{ fontSize: 30, fontWeight: 500, color: 'var(--ink)' }}><sup style={{ fontSize: 15, top: '-0.6em', position: 'relative' }}>₹</sup>{Number(Price)?.toLocaleString('en-IN')}</span>
+              </div>
+              {discount > 0 && <div style={{ fontSize: 13, color: 'var(--muted)' }}>M.R.P.: <span style={{ textDecoration: 'line-through' }}>₹{Number(MRP)?.toLocaleString('en-IN')}</span></div>}
+              <div style={{ fontSize: 13, color: 'var(--ink)', marginTop: 2 }}>Inclusive of all taxes</div>
             </div>
 
-            <div style={{ padding: '12px 16px', background: inStock ? 'var(--green-l)' : 'var(--red-l)', borderRadius: 8, display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span style={{ color: inStock ? 'var(--green)' : 'var(--red)', fontSize: 13, fontWeight: 600 }}>
-                {inStock ? `OK In Stock (${StockQuantity} available)` : ' Out of Stock'}
-              </span>
-            </div>
-
-            {/* Qty */}
-            {inStock && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--sub)' }}>Quantity:</span>
-                <div style={{ display: 'flex', alignItems: 'center', border: '1.5px solid var(--border2)', borderRadius: 8, overflow: 'hidden' }}>
-                  <button onClick={() => setQty(q => Math.max(1, q - 1))} style={{ width: 36, height: 36, fontSize: 18, background: 'var(--cream)', border: 'none', cursor: 'pointer', fontWeight: 700 }}></button>
-                  <span style={{ width: 40, textAlign: 'center', fontSize: 15, fontWeight: 600 }}>{qty}</span>
-                  <button onClick={() => setQty(q => Math.min(StockQuantity, q + 1))} style={{ width: 36, height: 36, fontSize: 18, background: 'var(--cream)', border: 'none', cursor: 'pointer', fontWeight: 700 }}>+</button>
+            <div className="pd-perks">
+              {[['🚚', 'Free delivery', 'on orders of ₹499 or more'], ['↩', 'Easy returns', 'for delivered items'], ['🔒', 'Secure payment', 'Razorpay, Stripe or Cash on Delivery']].map(([ic, t, d]) => (
+                <div key={t} style={{ textAlign: 'center', fontSize: 12, color: '#007185', lineHeight: 1.35 }}>
+                  <div style={{ fontSize: 22, marginBottom: 2 }} aria-hidden="true">{ic}</div>
+                  <div style={{ fontWeight: 600 }}>{t}</div>
+                  <div style={{ color: 'var(--muted)' }}>{d}</div>
                 </div>
+              ))}
+            </div>
+
+            {(SKU || Weight || tagList.length > 0) && (
+              <div style={{ paddingTop: 12, fontSize: 13, display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '4px 16px' }}>
+                {SKU && <><span style={{ fontWeight: 700 }}>SKU</span><span>{SKU}</span></>}
+                {Weight && <><span style={{ fontWeight: 700 }}>Weight</span><span>{Weight} kg</span></>}
+                {CategoryName && <><span style={{ fontWeight: 700 }}>Category</span><span>{CategoryName}</span></>}
+                {tagList.length > 0 && <><span style={{ fontWeight: 700 }}>Tags</span><span style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>{tagList.map(t => <span key={t} className="badge badge-gray">{t}</span>)}</span></>}
               </div>
             )}
-
-            {/* Action buttons */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <button onClick={handleAdd} disabled={!inStock || adding} className="btn btn-navy btn-lg" style={{ justifyContent: 'center' }}>
-                {adding ? 'Adding' : '[Cart] Add to Cart'}
-              </button>
-              <button onClick={handleBuyNow} disabled={!inStock} className="btn btn-gold btn-lg" style={{ justifyContent: 'center' }}>
-                Buy Now
-              </button>
-              <button onClick={handleWishlist} className="btn btn-outline btn-lg" style={{ justifyContent: 'center' }}> Add to Wishlist</button>
-            </div>
-
-            {/* Meta */}
-            <div style={{ borderTop: '1px solid var(--border)', paddingTop: 16, display: 'flex', flexDirection: 'column', gap: 6 }}>
-              {SKU && <div style={{ fontSize: 12, color: 'var(--muted)' }}>SKU: <strong>{SKU}</strong></div>}
-              {Weight && <div style={{ fontSize: 12, color: 'var(--muted)' }}>Weight: <strong>{Weight} kg</strong></div>}
-              {tagList.length > 0 && (
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
-                  {tagList.map(t => <span key={t} className="badge badge-gray">{t}</span>)}
-                </div>
-              )}
-            </div>
           </div>
+
+          {/* Buy box */}
+          <aside className="pd-buy">
+            <div style={{ fontSize: 26, fontWeight: 500, marginBottom: 6 }}><sup style={{ fontSize: 14, top: '-0.5em', position: 'relative' }}>₹</sup>{Number(Price)?.toLocaleString('en-IN')}</div>
+            <div style={{ fontSize: 14, marginBottom: 10, lineHeight: 1.5 }}>
+              <span style={{ color: '#007600', fontWeight: 600 }}>{Number(Price) >= 499 ? 'FREE delivery' : 'Delivery ₹49'}</span>
+              <span> in 3 to 7 days. The exact date is shown at checkout.</span>
+            </div>
+            <div style={{ fontSize: 18, fontWeight: 500, marginBottom: 10, color: inStock ? '#007600' : '#B12704' }}>
+              {inStock ? (StockQuantity <= 5 ? `Only ${StockQuantity} left in stock` : 'In stock') : 'Currently unavailable'}
+            </div>
+
+            {inStock && (
+              <label style={{ display: 'block', fontSize: 14, marginBottom: 12 }}>
+                <span style={{ marginRight: 8 }}>Quantity:</span>
+                <select value={qty} onChange={e => setQty(parseInt(e.target.value))} style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #D5D9D9', background: '#F0F2F2', fontSize: 14, cursor: 'pointer', boxShadow: '0 2px 5px rgba(213,217,217,.5)' }}>
+                  {Array.from({ length: Math.min(StockQuantity, 10) }, (_, i) => i + 1).map(n => <option key={n} value={n}>{n}</option>)}
+                </select>
+              </label>
+            )}
+
+            <button onClick={handleAdd} disabled={!inStock || adding} style={{ width: '100%', padding: '10px 16px', marginBottom: 8, borderRadius: 100, border: '1px solid #FCD200', background: '#FFD814', color: '#0F1111', fontSize: 14, cursor: inStock ? 'pointer' : 'not-allowed', opacity: inStock ? 1 : .5 }}>
+              {adding ? 'Adding…' : 'Add to Cart'}
+            </button>
+            <button onClick={handleBuyNow} disabled={!inStock} style={{ width: '100%', padding: '10px 16px', marginBottom: 12, borderRadius: 100, border: '1px solid #FF8F00', background: '#FFA41C', color: '#0F1111', fontSize: 14, cursor: inStock ? 'pointer' : 'not-allowed', opacity: inStock ? 1 : .5 }}>
+              Buy Now
+            </button>
+
+            <div style={{ fontSize: 12, color: 'var(--muted)', display: 'grid', gridTemplateColumns: '88px 1fr', gap: '4px 8px', marginBottom: 12 }}>
+              <span>Sold by</span><span style={{ color: '#007185' }}>Deemona</span>
+              <span>Payment</span><span style={{ color: '#007185' }}>Secure transaction</span>
+            </div>
+            <button onClick={handleWishlist} style={{ width: '100%', padding: '7px 16px', borderRadius: 8, border: '1px solid #D5D9D9', background: '#fff', color: '#0F1111', fontSize: 13, cursor: 'pointer', boxShadow: '0 2px 5px rgba(213,217,217,.5)' }}>
+              ♡ Add to Wishlist
+            </button>
+          </aside>
         </div>
 
+        <div id="reviews" />
         {/*  Tabs: Description / Reviews  */}
         <div style={{ borderBottom: '2px solid var(--border)', display: 'flex', gap: 0, marginBottom: 32 }}>
           {[['desc', 'Description'], ['reviews', `Reviews (${reviews.length})`]].map(([key, label]) => (
@@ -249,7 +271,7 @@ export default function Product() {
                       <button key={n} type="button" onClick={() => setNewRev(r => ({ ...r, Rating: n }))} style={{ fontSize: 28, background: 'none', border: 'none', cursor: 'pointer', color: n <= newRev.Rating ? 'var(--gold)' : 'var(--dim)', transition: 'transform .1s' }}
                         onMouseEnter={e => e.currentTarget.style.transform='scale(1.2)'}
                         onMouseLeave={e => e.currentTarget.style.transform='scale(1)'}
-                      >*</button>
+                      >★</button>
                     ))}
                   </div>
                 </div>
@@ -275,7 +297,16 @@ export default function Product() {
           </div>
         )}
       </div>
-      <style>{`@media(max-width:768px){.container>div:first-child>div:last-child{grid-template-columns:1fr!important}}`}</style>
+      <style>{`
+.pd-grid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) 280px;gap:28px;margin-bottom:40px;align-items:start}
+.pd-gallery{display:flex;gap:12px;position:sticky;top:12px}
+.pd-thumbs{display:flex;flex-direction:column;gap:8px}
+.pd-main{flex:1;min-height:380px;height:min(520px,60vh);display:flex;align-items:center;justify-content:center;background:#fff;border-radius:8px}
+.pd-perks{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:14px 0;border-bottom:1px solid var(--border)}
+.pd-buy{border:1px solid #D5D9D9;border-radius:8px;padding:16px;background:#fff;position:sticky;top:12px}
+@media(max-width:1100px){.pd-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.pd-buy{grid-column:1/-1;position:static}}
+@media(max-width:720px){.pd-grid{grid-template-columns:1fr}.pd-gallery{position:static;flex-direction:column-reverse}.pd-thumbs{flex-direction:row;flex-wrap:wrap}.pd-main{min-height:280px;height:320px}}
+`}</style>
     </div>
   );
 }
