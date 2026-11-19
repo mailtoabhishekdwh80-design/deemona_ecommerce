@@ -107,12 +107,19 @@ const PaymentService = {
    * Initiate a refund. Returns the Razorpay refund object.
    * speed: 'normal' (3-5 days) | 'optimum' (same day, higher cost)
    */
-  async razorpay_refund(gatewayPaymentID, amount, { reason = 'customer_request', speed = 'normal', notes = {} } = {}) {
+  async razorpay_refund(gatewayPaymentID, amount, { reason = 'customer_request', speed = 'normal', notes = {}, receipt } = {}) {
     return getRazorpay().payments.refund(gatewayPaymentID, {
       amount:  Math.round(amount * 100),
       speed,
+      ...(receipt && { receipt }),
       notes:   { reason, ...notes },
     });
+  },
+
+  // All refunds on one payment (used to find a refund whose response never reached us).
+  async razorpay_listRefunds(gatewayPaymentID) {
+    const r = await getRazorpay().payments.fetchMultipleRefund(gatewayPaymentID, { count: 100 });
+    return r?.items || [];
   },
 
   /**
@@ -196,7 +203,7 @@ const PaymentService = {
   /**
    * Initiate a Stripe refund.
    */
-  async stripe_refund(paymentIntentID, amount, { reason = 'requested_by_customer' } = {}) {
+  async stripe_refund(paymentIntentID, amount, { reason = 'requested_by_customer', metadata = {}, idempotencyKey } = {}) {
     const stripe = getStripe();
     // Get the charge ID from the PaymentIntent
     const pi = await stripe.paymentIntents.retrieve(paymentIntentID);
@@ -205,8 +212,12 @@ const PaymentService = {
       charge: chargeID,
       amount: amount ? Math.round(amount * 100) : undefined, // undefined = full refund
       reason,
-    });
+      metadata,
+    }, idempotencyKey ? { idempotencyKey } : undefined);
   },
+
+  async stripe_fetchRefund(refundID) { return getStripe().refunds.retrieve(refundID); },
+  async stripe_listRefunds(paymentIntentID) { return (await getStripe().refunds.list({ payment_intent: paymentIntentID, limit: 100 })).data; },
 
   // Verify Stripe webhook
   stripe_verifyWebhook(rawBody, signature) {

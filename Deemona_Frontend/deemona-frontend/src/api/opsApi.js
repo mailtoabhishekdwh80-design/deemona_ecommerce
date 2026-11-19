@@ -54,3 +54,10 @@ export const uploadApi = {
 export const auditApi = {
   list: params => un(sharedApi.get('/admin/audit-log', { params })),
 };
+
+export const reconApi = {
+  refunds:      () => un(sharedApi.get('/admin/reconciliation/refunds')),
+  orders:       days => un(sharedApi.get('/admin/reconciliation/orders', { params: { days } })),
+  syncRefund:   id => un(sharedApi.post(`/admin/reconciliation/refunds/${id}/sync`)),
+  syncAll:      () => un(sharedApi.post('/admin/reconciliation/refunds/sync')),
+};

@@ -102,6 +102,7 @@ app.use('/api',           missingRoutes);
 app.use('/api/ai', require('./routes/ai'));
 app.use('/api/reco',    require('./routes/reco'));
 app.use('/api/compare', require('./routes/compare'));
+app.use('/api/admin/reconciliation', require('./routes/reconcile'));   // refund + order/payout exception reports
 app.use('/api/admin',   require('./routes/adminMigrate'));
 app.use('/api/admin',   require('./routes/adminTools'));   // order-counter reset and other small admin tools
 app.use('/api/sellers', require('./routes/sellers'));   // feature-flagged: FEATURE_SELLERS=true

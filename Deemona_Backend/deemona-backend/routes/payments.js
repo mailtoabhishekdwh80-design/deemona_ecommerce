@@ -11,6 +11,8 @@ const { ok, fail, wrap, paginate, validate, authenticate, adminOnly, toInt } = r
 const PaymentService = require('../services/payment');
 const EmailService   = require('../services/email');
 const audit          = require('../services/audit');
+const refunds        = require('../services/refunds');
+const financeAdmin   = (req, res, next) => ['admin', 'super_admin'].includes(req.user?.role) ? next() : fail(res, 'Admin or super_admin required', 403);
 
 const one = async (sql, params) => (await query(sql, params))[0];
 const num = v => Math.round(parseFloat(v || 0) * 100) / 100;
@@ -174,7 +176,12 @@ async function confirmOrderPayment(orderId, gatewayPaymentId, reference, respons
   // Idempotent: a payment already marked completed is left alone.
   const done = await query("UPDATE payments SET paymentstatus='completed', gatewaypaymentid=?, transactionreference=?, gatewayresponse=?, paymentdate=NOW(), capturedat=NOW(), updatedat=NOW() WHERE orderid=? AND paymentstatus IN ('pending','initiated') RETURNING paymentid",
     [gatewayPaymentId, reference, JSON.stringify(response), orderId]);
-  if (done.length) await query("UPDATE orders SET status='confirmed', updatedat=NOW() WHERE orderid=? AND status IN ('pending','on_hold')", [orderId]);
+  if (done.length) {
+    await query("UPDATE orders SET status='confirmed', updatedat=NOW() WHERE orderid=? AND status IN ('pending','on_hold')", [orderId]);
+    const amt = (await query('SELECT amount FROM payments WHERE paymentid=?', [done[0].paymentid]))[0]?.amount;
+    await audit.record({ actorType: 'gateway' }, { action: 'payment.captured', entityType: 'payment', entityId: done[0].paymentid, amount: amt,
+      after: { status: 'completed', orderId, gatewayPaymentId }, note: 'Confirmed by the payment gateway' });
+  }
 }
 
 async function handleRazorpayWebhook(event) {
@@ -198,12 +205,14 @@ async function handleRazorpayWebhook(event) {
         [entity.error_code || 'UNKNOWN', entity.error_description || entity.error_reason || '', JSON.stringify(entity), parseInt(oid, 10)]);
       break;
     }
-    case 'refund.created': {
+    case 'refund.created':
+    case 'refund.processed':
+    case 'refund.failed': {
       const refund = event.payload?.refund?.entity; if (!refund) break;
-      const payAmount = event.payload?.payment?.entity?.amount;
-      const status = payAmount !== undefined && refund.amount === payAmount ? 'refunded' : 'partially_refunded';
-      await query('UPDATE payments SET paymentstatus=?, refundreference=?, refundamount=?, refunddate=NOW(), updatedat=NOW() WHERE gatewaypaymentid=?',
-        [status, refund.id, refund.amount / 100, refund.payment_id]);
+      // The gateway's own status wins; the event name is the fallback when it is missing.
+      const status = refund.status || (event.event === 'refund.processed' ? 'processed' : event.event === 'refund.failed' ? 'failed' : 'pending');
+      await refunds.recordGatewayEvent({ gateway: 'razorpay', gatewayRefundId: refund.id, gatewayPaymentId: refund.payment_id, amount: refund.amount / 100,
+        status, ourRefundId: refund.notes?.deemonaRefundID, currency: refund.currency });
       break;
     }
     case 'payment_link.paid': {
@@ -230,9 +239,18 @@ async function handleStripeWebhook(event) {
         [err?.decline_code || err?.code || 'UNKNOWN', err?.message || 'Payment failed', parseInt(oid, 10)]);
       break;
     }
+    case 'refund.created':
+    case 'refund.updated': {
+      const r = event.data.object; if (!r?.id || !r.payment_intent) break;
+      await refunds.recordGatewayEvent({ gateway: 'stripe', gatewayRefundId: r.id, gatewayPaymentId: r.payment_intent, amount: r.amount / 100,
+        status: r.status, ourRefundId: r.metadata?.deemonaRefundID, failureReason: r.failure_reason, currency: (r.currency || 'inr').toUpperCase() });
+      break;
+    }
     case 'charge.refunded': {
+      // Older fallback: only used for payments that have no refund rows, so it never overwrites the per-refund record.
       const charge = event.data.object; const pi = charge.payment_intent; if (!pi) break;
-      await query('UPDATE payments SET paymentstatus=?, refundamount=?, refunddate=NOW(), updatedat=NOW() WHERE gatewaypaymentid=?',
+      await query(`UPDATE payments SET paymentstatus=?, refundamount=?, refunddate=NOW(), updatedat=NOW()
+                   WHERE gatewaypaymentid=? AND NOT EXISTS (SELECT 1 FROM refunds r WHERE r.paymentid = payments.paymentid)`,
         [charge.refunded ? 'refunded' : 'partially_refunded', charge.amount_refunded / 100, pi]);
       break;
     }
@@ -319,39 +337,30 @@ router.get('/:id', authenticate, [param('id').isInt()], validate, wrap(async (re
   ok(res, { ...p, attempts });
 }));
 
-// POST /api/payments/:id/refund  (admin: refunds through the gateway when the payment was online)
-router.post('/:id/refund', authenticate, adminOnly,
+// POST /api/payments/:id/refund  (finance admin: refunds through the gateway when the payment was online).
+// Safe to repeat: send the same idempotencyKey and a second click returns the first refund instead of paying twice.
+router.post('/:id/refund', authenticate, financeAdmin,
   [param('id').isInt(), body('amount').optional().isFloat({min:0.01}),
    body('reason').optional().isIn(['customer_request','duplicate','fraudulent','order_cancellation']),
-   body('speed').optional().isIn(['normal','optimum'])], validate,
+   body('speed').optional().isIn(['normal','optimum']), body('idempotencyKey').optional().isString().isLength({min:8,max:100})], validate,
   wrap(async (req,res) => {
-    const { amount, reason = 'customer_request', speed = 'normal' } = req.body;
-    const pay = await one('SELECT p.*, o.orderid AS oid FROM payments p INNER JOIN orders o ON o.orderid=p.orderid WHERE p.paymentid=?', [toInt(req.params.id)]);
+    const { amount, reason = 'customer_request', speed = 'normal', idempotencyKey } = req.body;
+    const pay = await one('SELECT * FROM payments WHERE paymentid=?', [toInt(req.params.id)]);
     if (!pay) return fail(res, 'Payment not found', 404);
-    if (pay.paymentstatus !== 'completed') return fail(res, `Cannot refund — status is '${pay.paymentstatus}'`);
-    const paid = num(pay.amount);
-    const refundAmt = amount ? num(amount) : paid;
-    if (refundAmt > paid) return fail(res, `Refund ₹${refundAmt} exceeds payment ₹${paid}`);
-
-    let refundRef;
+    const refundAmt = amount ? num(amount) : num(pay.amount) - num(pay.refundamount);
+    let out;
     try {
-      if (pay.paymentgateway === 'razorpay' && pay.gatewaypaymentid) {
-        refundRef = (await PaymentService.razorpay_refund(pay.gatewaypaymentid, refundAmt, { reason, speed })).id;
-      } else if (pay.paymentgateway === 'stripe' && pay.gatewaypaymentid) {
-        refundRef = (await PaymentService.stripe_refund(pay.gatewaypaymentid, refundAmt, { reason })).id;
-      } else { refundRef = `MANUAL_${Date.now()}`; }
+      out = await refunds.issue({ paymentId: pay.paymentid, amount: refundAmt, reason, speed, who: req, idempotencyKey: idempotencyKey ? `admin-${idempotencyKey}` : null, note: req.body.note || null });
     } catch (e) {
-      if (notConfigured(e)) return fail(res, 'The payment gateway is not set up, so this refund cannot be sent through it.', 503);
+      if (e instanceof refunds.RefundError) return res.status(e.status).json({ success: false, error: e.message, ...(e.unconfirmed && { unconfirmed: true, refundId: e.refundId }) });
       throw e;
     }
-
-    const isPartial = refundAmt < paid;
-    await query('UPDATE payments SET paymentstatus=?, refundreference=?, refundamount=?, refunddate=NOW(), updatedat=NOW() WHERE paymentid=?',
-      [isPartial ? 'partially_refunded' : 'refunded', refundRef, refundAmt, toInt(req.params.id)]);
-    await query("UPDATE orders SET refundstatus='processing', updatedat=NOW() WHERE orderid=?", [pay.oid]);
-    await audit.record(req, { action: isPartial ? 'payment.refund_partial' : 'payment.refund', entityType: 'payment', entityId: toInt(req.params.id), amount: refundAmt,
-      before: { status: pay.paymentstatus, paid }, after: { status: isPartial ? 'partially_refunded' : 'refunded', refundReference: refundRef, gateway: pay.paymentgateway, orderId: pay.oid }, note: reason });
-    ok(res, { refundReference:refundRef, amount:refundAmt, isPartial, estimatedDays: speed === 'optimum' ? 1 : 5, message:`Refund of ₹${refundAmt} initiated.` });
+    const t = out.totals, isPartial = t.total < t.paid - 0.005;
+    const refundRef = out.refund.gatewayrefundid || `MANUAL-${out.refund.refundid}`;
+    if (!out.reused) await audit.record(req, { action: isPartial ? 'payment.refund_partial' : 'payment.refund', entityType: 'payment', entityId: pay.paymentid, amount: refundAmt,
+      before: { status: pay.paymentstatus, paid: num(pay.amount) }, after: { status: t.status, refundReference: refundRef, gateway: out.refund.gateway, orderId: pay.orderid, refundId: out.refund.refundid }, note: reason });
+    ok(res, { refundReference: refundRef, refundId: out.refund.refundid, status: out.refund.status, amount: num(out.refund.amount), isPartial, reused: out.reused,
+      estimatedDays: speed === 'optimum' ? 1 : 5, message: out.reused ? 'This refund was already requested; nothing was sent again.' : `Refund of ₹${num(out.refund.amount)} initiated.` });
   })
 );
 

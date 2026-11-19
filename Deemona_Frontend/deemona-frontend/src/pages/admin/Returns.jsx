@@ -29,6 +29,7 @@ function Detail({ id, onClose, onChanged }) {
   const [note, setNote] = useState('');
   const [amount, setAmount] = useState('');
   const [ref, setRef] = useState('');
+  const [viaGw, setViaGw] = useState(true);
   const [restock, setRestock] = useState(true);
   const [msg, setMsg] = useState('');
   const [pk, setPk] = useState({ date: '', slot: '', carrier: '', tracking: '', address: '' });
@@ -121,13 +122,18 @@ function Detail({ id, onClose, onChanged }) {
         <span style={{ color: C.muted, fontSize: 12, marginLeft: 10 }}>Optional: you can also refund straight away, e.g. for items not received.</span>
       </Section>}
 
-      {['approved', 'received'].includes(d.status) && <Section title="Record the refund">
-        <div style={{ color: C.muted, fontSize: 12, marginBottom: 8 }}>Pay the customer through the original payment channel first (UPI / bank / gateway dashboard), then record it here. Nothing is paid out by this button.</div>
+      {['approved', 'received'].includes(d.status) && <Section title={d.paidonline ? 'Refund the customer' : 'Record the refund'}>
+        {d.paidonline && <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13, marginBottom: 8 }}>
+          <input type="checkbox" checked={viaGw} onChange={e => setViaGw(e.target.checked)} /> Send the money back through the payment gateway (recommended)</label>}
+        <div style={{ color: C.muted, fontSize: 12, marginBottom: 8 }}>{d.paidonline && viaGw
+          ? 'The refund goes to the customer\'s original payment method now. It usually reaches them in 3 to 5 working days. Safe to press once; pressing again will not pay twice.'
+          : 'Pay the customer through the original payment channel first (UPI / bank / gateway dashboard), then record it here. Nothing is paid out by this button.'}</div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <input style={{ ...input, width: 140 }} type="number" min="0" step="0.01" value={amount} onChange={e => setAmount(e.target.value)} aria-label="Refund amount" />
-          <input style={{ ...input, flex: 1, minWidth: 180 }} placeholder="Refund reference (UPI / bank / gateway ID)" value={ref} onChange={e => setRef(e.target.value)} maxLength={100} />
-          <Btn kind="primary" disabled={busy || !ref.trim() || amount === ''} onClick={() => window.confirm(`Record a refund of ${inr(amount)}? This marks the items as returned and reverses the seller's earnings for them.`) &&
-            run(async () => { const r = await returnsApi.refund(d.returnid, Number(amount), ref.trim()); if (r?.clawback?.length) toast('Seller was already paid for these items. See the timeline for the amount to recover.', 'error'); return r; }, 'Refund recorded')}>Record refund</Btn>
+          {!(d.paidonline && viaGw) && <input style={{ ...input, flex: 1, minWidth: 180 }} placeholder="Refund reference (UPI / bank / gateway ID)" value={ref} onChange={e => setRef(e.target.value)} maxLength={100} />}
+          <Btn kind="primary" disabled={busy || (!(d.paidonline && viaGw) && !ref.trim()) || amount === '' || !(Number(amount) > 0 || !(d.paidonline && viaGw))}
+            onClick={() => window.confirm(d.paidonline && viaGw ? `Send ${inr(amount)} back to the customer through the payment gateway? This cannot be undone. It also marks the items as returned and reverses the seller's earnings for them.` : `Record a refund of ${inr(amount)}? This marks the items as returned and reverses the seller's earnings for them.`) &&
+            run(async () => { const r = await returnsApi.refund(d.returnid, Number(amount), ref.trim(), undefined, d.paidonline && viaGw); if (r?.clawback?.length) toast('Seller was already paid for these items. See the timeline for the amount to recover.', 'error'); return r; }, d.paidonline && viaGw ? 'Refund sent' : 'Refund recorded')}>{d.paidonline && viaGw ? 'Send refund' : 'Record refund'}</Btn>
         </div>
       </Section>}
 

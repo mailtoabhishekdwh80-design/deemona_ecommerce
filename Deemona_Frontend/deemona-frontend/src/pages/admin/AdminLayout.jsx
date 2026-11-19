@@ -14,6 +14,7 @@ const NAV = [
   { label: "Fraud",      path: "/admin/fraud",      icon: "check" },
   { label: "Specs",      path: "/admin/specs",      icon: "check" },
   { label: "Reports",    path: "/admin/reports",    icon: "chart" },
+  { label: "Reconcile",  path: "/admin/reconciliation", icon: "chart" },
   { label: "Audit log",  path: "/admin/audit-log",  icon: "list" },
   { label: "Security",   path: "/admin/security",   icon: "check" },
 ];

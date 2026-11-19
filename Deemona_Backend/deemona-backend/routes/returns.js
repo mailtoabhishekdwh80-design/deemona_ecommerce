@@ -21,6 +21,7 @@ const pool = require('../config/db');
 const { query } = require('../services/sql');
 const { ok, fail, wrap, validate, authenticate, adminOnly, limiters, toInt, paginate } = require('../middleware');
 const audit = require('../services/audit');
+const refunds = require('../services/refunds');
 
 const WINDOW_DAYS = Math.max(0, parseInt(process.env.RETURN_WINDOW_DAYS || '7', 10) || 7);
 const REASONS = ['damaged', 'wrong_item', 'not_as_described', 'not_received', 'changed_mind', 'other'];
@@ -233,7 +234,8 @@ router.get('/admin/list', authenticate, adminOnly, [q('status').optional().isStr
 router.get('/admin/:id', authenticate, adminOnly, [param('id').isInt()], validate, wrap(async (req, res) => {
   const id = toInt(req.params.id);
   const rr = await one(
-    `SELECT rr.*, c.firstname, c.lastname, c.email, c.phonenumber, o.status AS orderstatus, o.paymentmethod, o.totalamount
+    `SELECT rr.*, c.firstname, c.lastname, c.email, c.phonenumber, o.status AS orderstatus, o.paymentmethod, o.totalamount,
+          EXISTS(SELECT 1 FROM payments gp WHERE gp.orderid=o.orderid AND gp.paymentgateway IN ('razorpay','stripe') AND gp.gatewaypaymentid IS NOT NULL AND gp.paymentstatus IN ('completed','partially_refunded')) AS paidonline
      FROM return_requests rr JOIN customers c ON c.customerid=rr.customerid JOIN orders o ON o.orderid=rr.orderid WHERE rr.returnid=$1`, [id]);
   if (!rr) return fail(res, 'Return request not found', 404);
   const items = (await itemsOf([id])).map(i => ({ ...i }));
@@ -362,13 +364,44 @@ router.post('/mine/:id/pickup-address', limiters.write, authenticate, customerOn
     ok(res, { message: 'Pickup address updated' });
   }));
 
-// record the refund (admin / super_admin only)
+// Record the refund (admin / super_admin only).
+//   viaGateway=true  : the money is sent to the customer through Razorpay/Stripe now, and the gateway's refund id becomes the reference.
+//                      Safe to retry: the same return + amount can never pay twice.
+//   otherwise        : you paid the customer yourself (UPI, bank transfer) and enter the reference.
 router.post('/admin/:id/refund', limiters.write, authenticate, financeAdmin,
-  [param('id').isInt(), body('amount').isFloat({ min: 0 }), body('reference').trim().isLength({ min: 1, max: 100 }).withMessage('Enter the refund reference (UPI/bank/gateway ID)'),
-   body('note').optional({ nullable: true }).isString().isLength({ max: 2000 })], validate,
+  [param('id').isInt(), body('amount').isFloat({ min: 0 }), body('reference').optional({ nullable: true }).trim().isLength({ max: 100 }),
+   body('viaGateway').optional().isBoolean(), body('note').optional({ nullable: true }).isString().isLength({ max: 2000 })], validate,
   wrap(async (req, res) => {
     const id = toInt(req.params.id);
     const amount = num(req.body.amount);
+    const viaGateway = req.body.viaGateway === true || req.body.viaGateway === 'true';
+    let reference = (req.body.reference || '').trim();
+    if (!viaGateway && !reference) return fail(res, 'Enter the refund reference (UPI/bank/gateway ID)', 422);
+    let gatewayRefund = null;
+    if (viaGateway) {
+      if (!(amount > 0)) return fail(res, 'Enter an amount above zero', 422);
+      const pre = await tx(async run => {
+        const [rr] = await run('SELECT * FROM return_requests WHERE returnid=$1', [id]);
+        if (!rr) return { error: 'Return request not found', code: 404 };
+        if (!['approved', 'received'].includes(rr.status)) return { error: `A ${rr.status} request cannot be refunded (approve it first)`, code: 409 };
+        const m = await breakdown(run, id);
+        if (amount > m.max + 0.001) return { error: `Refund cannot exceed ₹${m.max.toFixed(2)} (items + GST − discount + shipping)`, code: 422 };
+        const [pay] = await run(`SELECT paymentid FROM payments WHERE orderid=$1 AND paymentstatus IN ('completed','partially_refunded')
+                                  AND paymentgateway IN ('razorpay','stripe') AND gatewaypaymentid IS NOT NULL ORDER BY paymentid DESC LIMIT 1`, [rr.orderid]);
+        if (!pay) return { error: 'This order was not paid online, so there is nothing to send back through a gateway. Untick "Send through the payment gateway" and record the refund you paid yourself.', code: 422 };
+        return { paymentId: pay.paymentid };
+      });
+      if (pre.error) return fail(res, pre.error, pre.code);
+      try {
+        const r = await refunds.issue({ paymentId: pre.paymentId, amount, reason: 'customer_request', returnId: id, idempotencyKey: `return-${id}-${Math.round(amount * 100)}`, who: req, note: req.body.note || null });
+        gatewayRefund = r.refund;
+      } catch (e) {
+        if (e instanceof refunds.RefundError) return res.status(e.status).json({ success: false, error: e.message, ...(e.unconfirmed && { unconfirmed: true, refundId: e.refundId }) });
+        throw e;
+      }
+      if (gatewayRefund.status === 'requested') return fail(res, 'A refund for this return was sent but the gateway has not confirmed it yet. Open Reconciliation → Refunds and press Check with gateway before trying again.', 409);
+      reference = gatewayRefund.gatewayrefundid || `refund-${gatewayRefund.refundid}`;
+    }
     const out = await tx(async run => {
       const [rr] = await run('SELECT * FROM return_requests WHERE returnid=$1 FOR UPDATE', [id]);
       if (!rr) return { error: 'Return request not found', code: 404 };
@@ -379,8 +412,8 @@ router.post('/admin/:id/refund', limiters.write, authenticate, financeAdmin,
       // Anything refunded beyond items + GST - discount is shipping given back; reports use this to count the shipping kept.
       const shippingRefunded = Math.min(m.shipping, Math.max(0, num(amount - m.suggested)));
       await run(`UPDATE return_requests SET status='refunded', refundamount=$2, refundreference=$3, shippingrefunded=$5, refundedat=NOW(), updatedat=NOW(),
-                   decidedby=COALESCE(decidedby,$4) WHERE returnid=$1`, [id, amount, req.body.reference.trim(), req.user.id, shippingRefunded]);
-      await event(run, id, 'admin', req.user.id, 'status', 'refunded', `Refunded ₹${amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })} (ref ${req.body.reference.trim()})${req.body.note ? ' — ' + req.body.note.trim() : ''}`);
+                   decidedby=COALESCE(decidedby,$4) WHERE returnid=$1`, [id, amount, reference, req.user.id, shippingRefunded]);
+      await event(run, id, 'admin', req.user.id, 'status', 'refunded', `Refunded ₹${amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })} (ref ${reference})${req.body.note ? ' — ' + req.body.note.trim() : ''}`);
 
       // Lines are now returned: reports and the seller ledger key off this.
       await run(`UPDATE orderitems SET fulfillmentstatus='returned' WHERE orderitemid IN (SELECT orderitemid FROM return_items WHERE returnid=$1)`, [id]);
@@ -404,7 +437,7 @@ router.post('/admin/:id/refund', limiters.write, authenticate, financeAdmin,
           `Seller payout already settled for ${clawback.length} line(s): recover ₹${clawback.reduce((s, c) => s + num(c.sellernet), 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })} from the seller in the next settlement.`);
       }
       await audit.record(req, { run, action: 'return.refund_recorded', entityType: 'return', entityId: id, amount,
-        before: { status: rr.status }, after: { status: 'refunded', reference: req.body.reference.trim(), orderId: rr.orderid, shippingRefunded, ledgerReversed: reversed, clawbackLines: clawback.length }, note: req.body.note || null });
+        before: { status: rr.status }, after: { status: 'refunded', reference, viaGateway, gatewayRefundId: gatewayRefund?.gatewayrefundid || null, orderId: rr.orderid, shippingRefunded, ledgerReversed: reversed, clawbackLines: clawback.length }, note: req.body.note || null });
       return { status: 'refunded', refunded: amount, ledgerReversed: reversed, clawback };
     });
     if (out.error) return fail(res, out.error, out.code);
