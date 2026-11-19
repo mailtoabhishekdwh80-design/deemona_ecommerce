@@ -1,9 +1,27 @@
-﻿// services/email.js - Resend Email Service
+﻿// services/email.js - Email service.
+// Sends through SMTP when SMTP_HOST, SMTP_USER and SMTP_PASS are all set (sender = SMTP_FROM, or the SMTP user);
+// otherwise, or if SMTP fails and a Resend key exists, through Resend.
 'use strict';
 const { Resend } = require('resend');
 
-const resend = new Resend(process.env.RESEND_API_KEY);
+let _resend;
+const getResend = () => (_resend ||= new Resend(process.env.RESEND_API_KEY));   // created on first use, so SMTP-only setups need no Resend key
 const FROM = 'Deemona <onboarding@resend.dev>';
+
+const smtpOn = () => !!(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
+const resendOn = () => !!process.env.RESEND_API_KEY;
+let _tx;
+const transport = () => {
+  if (_tx) return _tx;
+  const port = parseInt(process.env.SMTP_PORT || '587', 10);
+  _tx = require('nodemailer').createTransport({
+    host: process.env.SMTP_HOST, port, secure: process.env.SMTP_SECURE ? process.env.SMTP_SECURE === 'true' : port === 465,
+    auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
+    connectionTimeout: 10000, greetingTimeout: 10000, socketTimeout: 20000,
+  });
+  return _tx;
+};
+const smtpFrom = () => process.env.SMTP_FROM || `Deemona <${process.env.SMTP_USER}>`;
 const APP_URL = process.env.APP_URL || 'https://deemona-frontend-uee7.onrender.com';
 
 const base = (title, bodyHTML) => `
@@ -31,24 +49,32 @@ const base = (title, bodyHTML) => `
 <div class="footer"><p>© ${new Date().getFullYear()} Deemona Commerce Pvt. Ltd.</p></div>
 </div></body></html>`;
 
+const sendViaResend = async ({ to, subject, html }) => {
+  const { data, error } = await getResend().emails.send({ from: FROM, to: [to], subject, html });
+  if (error) { console.error('[EMAIL ERROR] Resend error:', JSON.stringify(error)); throw new Error(error.message || 'Resend failed'); }
+  console.log('[EMAIL] Sent via Resend. ID:', data?.id);
+  return data;
+};
+
 const send = async ({ to, subject, html }) => {
   console.log('[EMAIL] Sending to:', to, 'Subject:', subject);
-  try {
-    const { data, error } = await resend.emails.send({
-      from: FROM,
-      to: [to],
-      subject,
-      html,
-    });
-    if (error) {
-      console.error('[EMAIL ERROR] Resend error:', JSON.stringify(error));
-      throw new Error(error.message || 'Resend failed');
+  let smtpError;
+  if (smtpOn()) {
+    try {
+      const info = await transport().sendMail({ from: smtpFrom(), to, subject, html });
+      console.log('[EMAIL] Sent via SMTP. ID:', info?.messageId);
+      return { id: info?.messageId };
+    } catch (err) {
+      smtpError = err;
+      console.error('[EMAIL ERROR] SMTP failed:', err.message);
+      if (!resendOn()) throw err;
+      console.error('[EMAIL] Falling back to Resend');
     }
-    console.log('[EMAIL] Sent successfully! ID:', data?.id);
-    return data;
-  } catch (err) {
+  }
+  try { return await sendViaResend({ to, subject, html }); }
+  catch (err) {
     console.error('[EMAIL ERROR]', err.message);
-    throw err;
+    throw smtpError ? new Error(`SMTP failed (${smtpError.message}) and Resend failed (${err.message})`) : err;
   }
 };
 
@@ -193,4 +219,7 @@ const EmailService = {
   },
 };
 
+EmailService.verifySmtp = () => transport().verify();   // used by the Monitor page's live check
+EmailService.smtpOn = smtpOn;
+EmailService.resendOn = resendOn;
 module.exports = EmailService;

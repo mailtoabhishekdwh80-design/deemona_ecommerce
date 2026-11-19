@@ -102,7 +102,7 @@ function setupChecks() {
   add('razorpay_keys', has('RAZORPAY_KEY_ID') && has('RAZORPAY_KEY_SECRET'), 'warn', 'Razorpay keys are not both set, so online payments in India will not work.', 'Razorpay keys are set.');
   add('razorpay_webhook', !has('RAZORPAY_KEY_ID') || has('RAZORPAY_WEBHOOK_SECRET'), 'critical', 'RAZORPAY_WEBHOOK_SECRET is not set. Every Razorpay webhook is being rejected, so refunds and late payments will not update.', 'Razorpay webhook secret is set (or Razorpay is not used).');
   add('stripe_webhook', !has('STRIPE_SECRET_KEY') || has('STRIPE_WEBHOOK_SECRET'), 'critical', 'STRIPE_WEBHOOK_SECRET is not set. Every Stripe webhook is being rejected.', 'Stripe webhook secret is set (or Stripe is not used).');
-  add('email', has('RESEND_API_KEY'), 'warn', 'RESEND_API_KEY is not set, so no emails (order confirmations, security alerts) are sent.', 'Email provider key is set.');
+  add('email', (has('SMTP_HOST') && has('SMTP_USER') && has('SMTP_PASS')) || has('RESEND_API_KEY'), 'warn', 'No email provider is set up (SMTP_HOST, SMTP_USER and SMTP_PASS, or RESEND_API_KEY), so no emails (order confirmations, alarms) are sent.', 'An email provider is set up.');
   add('alert_email', has('SECURITY_ALERT_EMAIL'), 'warn', 'SECURITY_ALERT_EMAIL is not set, so critical alarms cannot be emailed to you.', 'Alarm email address is set.');
   add('migration_secret', !has('MIGRATION_SECRET'), 'warn', 'MIGRATION_SECRET is still set on the server. Delete it when you are not running a migration.', 'The migration secret is not left on the server.');
   add('kyc_key', e.FEATURE_SELLERS !== 'true' || has('KYC_ENCRYPTION_KEY'), 'critical', 'Sellers are enabled but KYC_ENCRYPTION_KEY is not set.', 'Seller document encryption key is set (or sellers are off).');
@@ -201,7 +201,9 @@ async function probe() {
   r.database = await timed(() => withTimeout(query('SELECT 1'), 5000, 'Database'));
   r.razorpay = process.env.RAZORPAY_KEY_ID ? await timed(() => withTimeout(PS.razorpay_ping(), 6000, 'Razorpay')) : { ok: null, note: 'Not set up' };
   r.stripe = process.env.STRIPE_SECRET_KEY ? await timed(() => withTimeout(PS.stripe_ping(), 6000, 'Stripe')) : { ok: null, note: 'Not set up' };
-  r.email = process.env.RESEND_API_KEY ? { ok: true, note: 'Key is set (a live send is not attempted here)' } : { ok: null, note: 'Not set up' };
+  const mail = require('./email');
+  r.email = mail.smtpOn() ? await timed(() => withTimeout(mail.verifySmtp(), 8000, 'The mail server'))   // logs in to the SMTP server without sending anything
+          : process.env.RESEND_API_KEY ? { ok: true, note: 'Resend key is set (a live send is not attempted here)' } : { ok: null, note: 'Not set up' };
   return r;
 }
 
