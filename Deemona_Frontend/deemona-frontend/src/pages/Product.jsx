@@ -5,7 +5,7 @@ import { useCart } from '../context/CartContext.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
 import { Wishlist } from '../api/index.js';
-import ProductCard from '../components/ProductCard.jsx';
+import { Rail } from '../components/ProductRecos.jsx';
 import Spinner from '../components/Spinner.jsx';
 import MiniCartRail from '../components/MiniCartRail.jsx';
 
@@ -23,6 +23,9 @@ export default function Product() {
   const [qty, setQty]           = useState(1);
   const [tab, setTab]           = useState('reviews');
   const [adding, setAdding]     = useState(false);
+  const [zoom, setZoom]         = useState(false);
+  const [full, setFull]         = useState(false);
+  const [origin, setOrigin]     = useState('50% 50%');
   const [submitting, setSub]    = useState(false);
   const [newRev, setNewRev]     = useState({ Rating: 5, Comment: '' });
   const [aiOn, setAiOn]         = useState(() => Boolean(typeof window !== 'undefined' && window.__deemonaAi));
@@ -88,6 +91,14 @@ export default function Product() {
     try { await addItem(parseInt(id), qty); navigate('/cart'); } catch {}
   };
 
+  const handleShare = async () => {
+    const url = window.location.href;
+    try {
+      if (navigator.share) await navigator.share({ title: Name, url });
+      else { await navigator.clipboard.writeText(url); toast('Link copied', 'success'); }
+    } catch {}
+  };
+
   const handleWishlist = async () => {
     if (!isAuthed) { navigate('/auth'); return; }
     try { await Wishlist.add(parseInt(id)); toast('Added to wishlist', 'success'); } catch {}
@@ -139,10 +150,19 @@ export default function Product() {
                 ))}
               </div>
             )}
-            <div className="pd-main">
-              {images[imgIdx]
-                ? <img src={images[imgIdx]} alt={Name} />
-                : <div style={{ color: 'var(--muted)', fontSize: 14 }}>No image available</div>}
+            <div className="pd-main-wrap">
+              <div className="pd-main" onMouseEnter={() => images[imgIdx] && setZoom(true)} onMouseLeave={() => setZoom(false)}
+                onMouseMove={e => { const r = e.currentTarget.getBoundingClientRect(); setOrigin(`${((e.clientX - r.left) / r.width) * 100}% ${((e.clientY - r.top) / r.height) * 100}%`); }}
+                onClick={() => images[imgIdx] && setFull(true)} style={{ cursor: images[imgIdx] ? 'zoom-in' : 'default', overflow: 'hidden' }}>
+                {images[imgIdx]
+                  ? <img src={images[imgIdx]} alt={Name} style={{ transform: zoom ? 'scale(1.8)' : 'none', transformOrigin: origin, transition: zoom ? 'none' : 'transform .15s' }}/>
+                  : <div style={{ color: 'var(--muted)', fontSize: 14 }}>No image available</div>}
+              </div>
+              <div className="pd-actions">
+                <button type="button" className="pd-round" onClick={handleShare} aria-label="Share" title="Share">⇪</button>
+                <button type="button" className="pd-round" onClick={handleWishlist} aria-label="Add to wishlist" title="Add to wishlist">♡</button>
+              </div>
+              {images[imgIdx] && <button type="button" className="pd-fulllink" onClick={() => setFull(true)}>Click to see full view</button>}
             </div>
           </div>
 
@@ -282,13 +302,30 @@ export default function Product() {
 
         {tab === 'reviews' && (
           <div style={{ maxWidth: 720 }}>
-            {/* Review summary */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 24, marginBottom: 32, padding: 24, background: 'var(--cream)', borderRadius: 12 }}>
+            {/* Review summary with star breakdown */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 32, marginBottom: 32, padding: 24, background: '#fff', border: '1px solid var(--border)', borderRadius: 8, flexWrap: 'wrap' }}>
               <div style={{ textAlign: 'center' }}>
-                <div style={{ fontSize: 48, fontWeight: 800, fontFamily: 'var(--display)' }}>{Number(AverageRating)?.toFixed(1) || ''}</div>
-                <div style={{ color: 'var(--gold)', fontSize: 20 }}>{stars(Math.round(AverageRating || 0))}</div>
-                <div style={{ fontSize: 12, color: 'var(--muted)' }}>{ReviewsCount} reviews</div>
+                <div style={{ fontSize: 44, fontWeight: 400 }}>{Number(ReviewsCount) > 0 ? Number(AverageRating).toFixed(1) : '—'}</div>
+                <div style={{ color: '#FFA41C', fontSize: 20 }}>{stars(Math.round(AverageRating || 0))}</div>
+                <div style={{ fontSize: 13, color: 'var(--muted)' }}>{ReviewsCount} {Number(ReviewsCount) === 1 ? 'rating' : 'ratings'}</div>
               </div>
+              {reviews.length > 0 && (
+                <div style={{ flex: 1, minWidth: 240, display: 'grid', gap: 6 }}>
+                  {[5, 4, 3, 2, 1].map(n => {
+                    const c = reviews.filter(r => Math.round(Number(r.rating ?? r.Rating)) === n).length;
+                    const pct = Math.round((c / reviews.length) * 100);
+                    return (
+                      <div key={n} style={{ display: 'grid', gridTemplateColumns: '48px 1fr 40px', alignItems: 'center', gap: 10, fontSize: 14 }}>
+                        <span style={{ color: '#007185' }}>{n} star</span>
+                        <span style={{ height: 18, background: '#E7E7E7', borderRadius: 4, overflow: 'hidden', border: '1px solid #D5D9D9' }}>
+                          <span style={{ display: 'block', height: '100%', width: `${pct}%`, background: '#FFA41C' }} />
+                        </span>
+                        <span style={{ color: '#007185' }}>{pct}%</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {/* Reviews list */}
@@ -336,22 +373,27 @@ export default function Product() {
           </div>
         )}
 
-        {/* Related Products */}
-        {related?.length > 0 && (
-          <div style={{ marginTop: 56 }}>
-            <h2 className="section-title" style={{ marginBottom: 24 }}>Related <em>Products</em></h2>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 20 }}>
-              {related.slice(0,4).map(p => <ProductCard key={p.productid ?? p.ProductID} product={p}/>)}
-            </div>
-          </div>
-        )}
+        {/* Related products: same sliding rail as the ones below */}
+        {related?.length > 0 && <div style={{ marginTop: 40 }}><Rail title="Products related to this item" products={related} /></div>}
       </div>
+      {full && images[imgIdx] && (
+        <div onClick={() => setFull(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.85)', zIndex: 2000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24, cursor: 'zoom-out' }}>
+          <button type="button" onClick={() => setFull(false)} aria-label="Close" style={{ position: 'absolute', top: 16, right: 20, fontSize: 32, color: '#fff', background: 'none', border: 'none', cursor: 'pointer' }}>×</button>
+          <img src={images[imgIdx]} alt={Name} style={{ maxWidth: '95vw', maxHeight: '92vh', objectFit: 'contain', background: '#fff', borderRadius: 4 }}/>
+        </div>
+      )}
       <style>{`
 .pd-grid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) 280px;gap:28px;margin-bottom:40px;align-items:start}
 .pd-gallery{display:flex;gap:12px;position:sticky;top:12px}
 .pd-thumbs{display:flex;flex-direction:column;gap:8px}
 .pd-main{flex:1;min-height:420px;height:min(560px,68vh);display:flex;align-items:center;justify-content:center;background:#fff}
 .pd-main img{width:100%;height:100%;object-fit:contain}
+.pd-main-wrap{flex:1;position:relative;display:flex;flex-direction:column}
+.pd-actions{position:absolute;top:8px;right:8px;display:flex;gap:10px;z-index:2}
+.pd-round{width:40px;height:40px;border-radius:50%;border:1px solid #D5D9D9;background:#fff;font-size:20px;cursor:pointer;box-shadow:0 2px 5px rgba(0,0,0,.12)}
+.pd-round:hover{background:#F7FAFA}
+.pd-fulllink{align-self:center;margin-top:10px;background:none;border:none;color:#007185;font-size:14px;cursor:pointer}
+.pd-fulllink:hover{color:#C7511F;text-decoration:underline}
 .pd-root,.pd-root button,.pd-root select,.pd-root input,.pd-root textarea{font-family:Arial,Helvetica,sans-serif}
 .pd-root{font-size:14px}
 .pd-perks{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:14px 0;border-bottom:1px solid var(--border)}

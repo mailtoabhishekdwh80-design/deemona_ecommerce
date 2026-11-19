@@ -20,11 +20,18 @@ export function Rail({ title, products }) {
           <Link key={pid(p)} to={`/product/${pid(p)}`} className="drc-card">
             <img src={pimg(p)} alt={pname(p)} loading="lazy" />
             <div className="drc-name">{pname(p)}</div>
+            {Number(p.averagerating) > 0 && (
+              <div className="drc-rating">
+                <span className="drc-stars" aria-label={`${Number(p.averagerating).toFixed(1)} out of 5 stars`}>{'★'.repeat(Math.round(Number(p.averagerating)))}{'☆'.repeat(5 - Math.round(Number(p.averagerating)))}</span>
+                {Number(p.reviewscount) > 0 && <span className="drc-count">{Number(p.reviewscount).toLocaleString('en-IN')}</span>}
+              </div>
+            )}
             <div className="drc-price">
+              {mrp(p) > price(p) && <span className="drc-off">-{Math.round((mrp(p) - price(p)) / mrp(p) * 100)}%</span>}
               {inr(price(p))}
-              {mrp(p) > price(p) && <span className="drc-mrp">{inr(mrp(p))}</span>}
             </div>
-            {Number(p.averagerating) > 0 && <div className="drc-rating">★ {Number(p.averagerating).toFixed(1)}</div>}
+            {mrp(p) > price(p) && <div className="drc-mrp">M.R.P.: <s>{inr(mrp(p))}</s></div>}
+            <div className="drc-deliv">{price(p) >= 499 ? <><b style={{ color: '#007600' }}>FREE delivery</b> on this item</> : 'Delivery ₹49'}</div>
             <CompareToggle id={pid(p)} name={pname(p)} style={{ marginTop: 6 }} />
           </Link>
         ))}
@@ -87,12 +94,17 @@ const CSS = `
 .drc-rail h2{font-size:20px;font-weight:700;margin:0 0 12px;color:#0F1111}
 .drc-track{display:flex;gap:14px;overflow-x:auto;scrollbar-width:none;padding-bottom:4px}
 .drc-track::-webkit-scrollbar{display:none}
-.drc-card{flex:0 0 170px;text-decoration:none;color:#0F1111;display:flex;flex-direction:column}
-.drc-card img{width:170px;height:170px;object-fit:cover;border-radius:6px;background:#f7f7f7}
-.drc-name{font-size:13px;line-height:1.3;margin-top:8px;height:34px;overflow:hidden}
-.drc-price{font-size:16px;font-weight:700;color:#B12704;margin-top:4px}
-.drc-mrp{font-size:12px;color:#565959;text-decoration:line-through;font-weight:400;margin-left:6px}
-.drc-rating{font-size:12px;color:#c45500;margin-top:2px}
+.drc-card{flex:0 0 190px;text-decoration:none;color:#0F1111;display:flex;flex-direction:column}
+.drc-card img{width:190px;height:190px;object-fit:contain;border-radius:6px;background:#f7f7f7}
+.drc-name{font-size:14px;line-height:1.35;margin-top:8px;color:#007185;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;min-height:76px}
+.drc-card:hover .drc-name{color:#C7511F;text-decoration:underline}
+.drc-price{font-size:20px;font-weight:400;color:#0F1111;margin-top:4px}
+.drc-off{font-size:18px;color:#CC0C39;margin-right:6px}
+.drc-mrp{font-size:12px;color:#565959}
+.drc-deliv{font-size:12px;color:#0F1111;margin-top:4px}
+.drc-stars{color:#FFA41C;letter-spacing:1px;font-size:15px}
+.drc-count{color:#007185;font-size:13px;margin-left:6px}
+.drc-rating{margin-top:2px}
 .drc-arrow{position:absolute;top:50%;width:40px;height:64px;border:1px solid #d5d9d9;background:rgba(255,255,255,.95);
   cursor:pointer;font-size:24px;z-index:2;border-radius:6px;box-shadow:0 2px 6px rgba(0,0,0,.12)}
 .drc-arrow.left{left:4px}.drc-arrow.right{right:4px}
