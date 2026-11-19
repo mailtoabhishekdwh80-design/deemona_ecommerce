@@ -18,53 +18,32 @@ const Footer = () => {
       <div className="footer-main">
         <div className="footer-columns">
           
-          {/* Column 1: Get to Know Us */}
+          {/* Column 1: Sell with us */}
           <div className="footer-column">
-            <h3 className="footer-heading">Get to Know Us</h3>
+            <h3 className="footer-heading">Sell with Us</h3>
             <ul className="footer-links">
-              <li><Link to="/about">About Deemona</Link></li>
-              <li><Link to="/careers">Careers</Link></li>
-              <li><Link to="/press">Press Releases</Link></li>
-              <li><Link to="/blog">Deemona Blog</Link></li>
+              <li><Link to="/seller/register">Sell on Deemona</Link></li>
+              <li><Link to="/seller/login">Seller login</Link></li>
             </ul>
           </div>
 
-          {/* Column 2: Connect with Us */}
-          <div className="footer-column">
-            <h3 className="footer-heading">Connect with Us</h3>
-            <ul className="footer-links">
-              <li><a href="https://facebook.com" target="_blank" rel="noopener noreferrer">Facebook</a></li>
-              <li><a href="https://twitter.com" target="_blank" rel="noopener noreferrer">Twitter</a></li>
-              <li><a href="https://instagram.com" target="_blank" rel="noopener noreferrer">Instagram</a></li>
-            </ul>
-          </div>
-
-          {/* Column 3: Make Money with Us */}
-          <div className="footer-column">
-            <h3 className="footer-heading">Make Money with Us</h3>
-            <ul className="footer-links">
-              <li><Link to="/sell">Sell on Deemona</Link></li>
-              <li><Link to="/seller-accelerator">Sell under Deemona Accelerator</Link></li>
-              <li><Link to="/brand-protection">Protect and Build Your Brand</Link></li>
-              <li><Link to="/global-selling">Deemona Global Selling</Link></li>
-              <li><Link to="/supply">Supply to Deemona</Link></li>
-              <li><Link to="/affiliate">Become an Affiliate</Link></li>
-              <li><Link to="/fulfillment">Fulfilment by Deemona</Link></li>
-              <li><Link to="/advertise">Advertise Your Products</Link></li>
-              <li><Link to="/pay-merchants">Deemona Pay on Merchants</Link></li>
-            </ul>
-          </div>
-
-          {/* Column 4: Let Us Help You */}
+          {/* Column 2: Let Us Help You */}
           <div className="footer-column">
             <h3 className="footer-heading">Let Us Help You</h3>
             <ul className="footer-links">
               <li><Link to="/profile">Your Account</Link></li>
-              <li><Link to="/returns">Returns Centre</Link></li>
-              <li><Link to="/recalls">Recalls and Product Safety Alerts</Link></li>
-              <li><Link to="/protection">100% Purchase Protection</Link></li>
-              <li><Link to="/app">Deemona App Download</Link></li>
+              <li><Link to="/orders">Returns &amp; Orders</Link></li>
               <li><Link to="/help">Help</Link></li>
+            </ul>
+          </div>
+
+          {/* Column 3: Policies */}
+          <div className="footer-column">
+            <h3 className="footer-heading">Policies</h3>
+            <ul className="footer-links">
+              <li><Link to="/legal/terms">Terms of Use and Sale</Link></li>
+              <li><Link to="/legal/privacy">Privacy Notice</Link></li>
+              <li><Link to="/legal/aup">Acceptable Use Policy</Link></li>
             </ul>
           </div>
 
@@ -140,9 +119,8 @@ const Footer = () => {
       {/* Bottom Legal Links */}
       <div className="footer-bottom">
         <div className="footer-legal">
-          <Link to="/conditions">Conditions of Use & Sale</Link>
-          <Link to="/privacy">Privacy Notice</Link>
-          <Link to="/interest-ads">Interest-Based Ads</Link>
+          <Link to="/legal/terms">Conditions of Use & Sale</Link>
+          <Link to="/legal/privacy">Privacy Notice</Link>
         </div>
         <div className="footer-copyright">
           © 1996-2026, Deemona.com, Inc. or its affiliates
