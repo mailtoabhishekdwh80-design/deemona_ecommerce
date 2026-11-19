@@ -112,7 +112,7 @@ function setupChecks() {
 }
 
 // ── business alarms ──────────────────────────────────────────────
-const link = { orders: '/admin/orders', recon: '/admin/reconciliation', fraud: '/admin/fraud', returns: '/admin/returns', cod: '/admin/cod', inv: '/admin/inventory' };
+const link = { orders: '/admin/orders', recon: '/admin/reconciliation', fraud: '/admin/fraud', returns: '/admin/returns', cod: '/admin/cod', inv: '/admin/inventory', support: '/admin/support' };
 async function alarms() {
   const out = [];
   const raise = (key, severity, count, title, detail, to) => { if (count > 0) out.push({ key, severity, count, title, detail, link: to || null }); };
@@ -160,6 +160,12 @@ async function alarms() {
   await check('server_errors', async () => {
     const r = await one("SELECT COUNT(*)::int AS n FROM app_errors WHERE occurredat > NOW() - INTERVAL '1 hour'");
     raise('server_errors', r.n >= 20 ? 'critical' : 'warn', r.n >= 5 ? r.n : 0, 'Server errors in the last hour', 'See the recent errors list below for which routes are failing.');
+  });
+  await check('support', async () => {
+    const u = (await query(`SELECT COUNT(*)::int AS n FROM support_tickets WHERE priority='urgent' AND status IN ('open','in_progress','waiting_customer') AND acknowledgedat IS NULL AND createdat < NOW() - INTERVAL '1 hour'`))[0];
+    raise('support_urgent', 'critical', u.n, 'Urgent customer report not looked at for over 1 hour', 'A customer reported safety, fraud, an unauthorised payment or a hacked account. Open it, reply, and mark it acknowledged.', link.support);
+    const o = (await query(`SELECT COUNT(*)::int AS n FROM support_tickets WHERE status IN ('open','in_progress','waiting_customer') AND acknowledgedat IS NULL AND createdat < NOW() - INTERVAL '48 hours'`))[0];
+    raise('support_overdue', 'warn', o.n, 'Complaints with no reply after 48 hours', 'The published policy promises an acknowledgement within 48 hours.', link.support);
   });
   await check('orders_not_shipped', async () => {
     const r = await one("SELECT COUNT(*)::int AS n FROM orders WHERE status IN ('confirmed','processing') AND updatedat < NOW() - INTERVAL '3 days'");

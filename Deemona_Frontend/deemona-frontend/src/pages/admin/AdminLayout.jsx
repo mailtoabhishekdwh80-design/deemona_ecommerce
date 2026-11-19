@@ -15,6 +15,7 @@ const NAV = [
   { label: "Specs",      path: "/admin/specs",      icon: "check" },
   { label: "Reports",    path: "/admin/reports",    icon: "chart" },
   { label: "Reconcile",  path: "/admin/reconciliation", icon: "chart" },
+  { label: "Support",    path: "/admin/support",    icon: "users" },
   { label: "Monitor",    path: "/admin/monitoring", icon: "chart" },
   { label: "Audit log",  path: "/admin/audit-log",  icon: "list" },
   { label: "Security",   path: "/admin/security",   icon: "check" },

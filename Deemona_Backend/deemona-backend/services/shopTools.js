@@ -197,6 +197,9 @@ const TOOLS = [
   },
 ];
 
+const support = require('./supportTools');
+TOOLS.push(...support.TOOLS);
+
 // ── Implementations ───────────────────────────────────────────────────────
 // Shoppers and listings use different words for the same thing ("fridge" / "refrigerator"), and plurals.
 const SYNONYMS = [
@@ -460,7 +463,11 @@ async function trackOrder(userId, orderId) {
   );
   if (!o) return { error: 'That order was not found on this customer\'s account' };
   const day = d => (d ? new Date(d).toISOString().slice(0, 10) : null);
+  const refundRows = await pool.query(
+    'SELECT amount, status, requestedat, processedat FROM refunds WHERE orderid = $1 ORDER BY refundid DESC LIMIT 5', [id]
+  ).then(r => r.rows).catch(() => []);   // the refunds table exists after migration 9n
   return {
+    refunds: refundRows.map(r => ({ amount: num(r.amount), status: r.status, requestedOn: day(r.requestedat), completedOn: day(r.processedat) })),
     id: o.orderid, status: o.status, paymentStatus: o.paymentstatus, paymentMethod: o.paymentmethod,
     total: num(o.totalamount), placedOn: day(o.orderdate),
     shipment: {
@@ -473,7 +480,7 @@ async function trackOrder(userId, orderId) {
 // ── Runner used by the assistant: returns a JSON string for the model ─────
 function createToolRunner({ userId }) {
   // actions are things only the browser can do (show the sign-in form, sign out, open the checkout card)
-  const state = { shown: [], cartChanged: false, actions: [] };
+  const state = { shown: [], cartChanged: false, actions: [], tickets: [] };
   const needSignIn = () => JSON.stringify({ error: 'Customer is not signed in. Call show_signin so they can sign in.' });
 
   async function run(name, input = {}) {
@@ -536,8 +543,10 @@ function createToolRunner({ userId }) {
         case 'track_order':
           if (!userId) return needSignIn();
           return JSON.stringify(await trackOrder(userId, input.order_id));
-        default:
-          return JSON.stringify({ error: `Unknown tool ${name}` });
+        default: {
+          const r = await support.run(name, input, { userId, state });
+          return r !== undefined ? r : JSON.stringify({ error: `Unknown tool ${name}` });
+        }
       }
     } catch (e) {
       console.error(`[AI tool] ${name} failed:`, e.message);

@@ -101,6 +101,27 @@ const EmailService = {
     if (extra) await send({ to: extra, subject, html }).catch(() => {});
   },
 
+  // Written acknowledgement of a complaint (the published policy promises a first response within 48 hours).
+  async sendTicketReceived({ to, ref, subject, urgent }) {
+    const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    await send({ to, subject: `We received your complaint ${ref}`, html: base('Complaint received', `
+      <h2>We have received your complaint</h2>
+      <p>Your reference number is <strong>${esc(ref)}</strong>.</p>
+      <p>Subject: ${esc(subject)}</p>
+      <p>${urgent ? 'You told us this is urgent, so our team has been alerted. ' : ''}Our team will reply within 48 hours. You can ask Deemona AI for the status of ${esc(ref)} at any time.</p>
+      <p>Never share your password, OTP or card details with anyone, including us.</p>`) });
+  },
+
+  // A reply from the support team on a complaint.
+  async sendSupportReply({ to, ref, subject, message }) {
+    const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    await send({ to, subject: `Update on your complaint ${ref}`, html: base('Complaint update', `
+      <h2>Update on ${esc(ref)}</h2>
+      <p>Subject: ${esc(subject)}</p>
+      <div style="background:#f6f6f6;border-radius:6px;padding:12px;white-space:pre-wrap">${esc(message)}</div>
+      <p>To reply, open Deemona AI in the shop and ask about ${esc(ref)}.</p>`) });
+  },
+
   async sendWelcome(customer) {
     await send({
       to: customer.Email,

@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useCart } from '../context/CartContext.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
-import { Addresses, AI } from '../api/index.js';
+import { Addresses, AI, Auth } from '../api/index.js';
 import { normAddr, PAYMENT_METHODS, placeAndPay, payForOrder } from '../lib/checkoutFlow.js';
 import { LANGS, localeFor, getSavedLang, saveLang } from '../lib/languages.js';
 
@@ -373,10 +373,13 @@ export default function ChatWidget() {
   };
 
   // Signing out also clears the chat from this device: it may hold cart and order details.
-  const signOutNow = async () => {
+  const signOutNow = async (everywhere = false) => {
     window.speechSynthesis?.cancel();
+    if (everywhere) { try { await Auth.logoutAll({}); } catch {} }   // ends every session on every device
     await logout();
-    const fresh = [WELCOME, { role: 'assistant', text: 'You are signed out, and this chat was cleared from this device. Sign in again any time to see your cart and orders.' }];
+    const fresh = [WELCOME, { role: 'assistant', text: everywhere
+      ? 'You are signed out on all devices, and this chat was cleared from this device. Please sign in again and change your password.'
+      : 'You are signed out, and this chat was cleared from this device. Sign in again any time to see your cart and orders.' }];
     messagesRef.current = fresh; setMessages(fresh); setInput('');
   };
 
@@ -416,8 +419,12 @@ export default function ChatWidget() {
         if (event === 'reply') {
           got = true;
           const actions = data.actions || [];
+          if (actions.some(a => a.type === 'signout_all')) {
+            update(m => [...m, { role: 'assistant', text: data.text, tickets: data.tickets || [] }]);
+            setTimeout(() => signOutNow(true), 2500); return;      // let the customer read the reply first
+          }
           if (actions.some(a => a.type === 'signout')) { signOutNow(); return; }
-          update(m => [...m, { role: 'assistant', text: data.text, products: data.products || [], cartChanged: Boolean(data.cartChanged) }]);
+          update(m => [...m, { role: 'assistant', text: data.text, products: data.products || [], cartChanged: Boolean(data.cartChanged), tickets: data.tickets || [] }]);
           if (data.cartChanged) cart?.fetchCart?.();
           if (actions.some(a => a.type === 'signin')) showSignIn(true);
           const co = actions.find(a => a.type === 'checkout');
@@ -508,6 +515,11 @@ export default function ChatWidget() {
                     Compare side by side →
                   </Link>
                 )}
+                {m.tickets?.length > 0 && m.tickets.map(t => (
+                  <div key={t.ref} className={`dcw-note ${t.priority === 'urgent' ? 'warn' : 'ok'}`}>
+                    {t.priority === 'urgent' ? '⚠ Urgent report recorded' : '✓ Complaint recorded'}: <strong>{t.ref}</strong>. Ask me for its status any time.
+                  </div>
+                ))}
                 {m.cartChanged && (
                   <div className="dcw-actions">
                     {signedIn && <button type="button" className="dcw-linkbtn" onClick={() => showCheckout()}>Check out here →</button>}

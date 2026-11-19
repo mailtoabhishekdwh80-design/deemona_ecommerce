@@ -68,3 +68,10 @@ export const monitorApi = {
   probe:     () => un(sharedApi.post('/admin/monitor/probe', {}, { timeout: 45000 })),
   testAlert: () => un(sharedApi.post('/admin/monitor/test-alert', {}, { timeout: 45000 })),
 };
+
+export const supportApi = {
+  list:   params => un(sharedApi.get('/admin/support', { params })),
+  get:    id => un(sharedApi.get(`/admin/support/${id}`)),
+  reply:  (id, message, internal = false) => un(sharedApi.post(`/admin/support/${id}/reply`, { message, internal })),
+  update: (id, body) => un(sharedApi.patch(`/admin/support/${id}`, body)),
+};
