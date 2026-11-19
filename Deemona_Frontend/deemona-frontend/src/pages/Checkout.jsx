@@ -4,19 +4,8 @@ import { useNavigate } from 'react-router-dom';
 import { useCart } from '../context/CartContext.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
-import { Orders, Payments, Addresses } from '../api/index.js';
-
-// Saved addresses can arrive double-wrapped and with lowercase DB column names; normalise to one shape.
-const normAddr = (a) => ({
-  ...a,
-  fullName:     a.fullName     ?? a.fullname     ?? '',
-  phone:        a.phone        ?? a.phonenumber  ?? '',
-  addressLine1: a.addressLine1 ?? a.addressline1 ?? a.line1 ?? '',
-  city:         a.city         ?? '',
-  state:        a.state        ?? '',
-  postalCode:   a.postalCode   ?? a.postalcode   ?? a.pinCode ?? a.pincode ?? '',
-  country:      a.country      ?? 'India',
-});
+import { Addresses } from '../api/index.js';
+import { normAddr, PAYMENT_METHODS, placeAndPay } from '../lib/checkoutFlow.js';
 
 export default function Checkout() {
   const navigate = useNavigate();
@@ -49,15 +38,6 @@ export default function Checkout() {
     fetchAddr();
   }, [user, navigate]);
 
-  const loadRazorpay = () => new Promise(resolve => {
-    if (window.Razorpay) { resolve(true); return; }
-    const s = document.createElement('script');
-    s.src = 'https://checkout.razorpay.com/v1/checkout.js';
-    s.onload = () => resolve(true);
-    s.onerror = () => resolve(false);
-    document.body.appendChild(s);
-  });
-
   const placeOrder = async () => {
     if (!selAddr && !(addr.fullName && addr.phone && addr.line1 && addr.city && addr.state && addr.pinCode)) { toast('Please fill in your delivery address', 'error'); return; }
     if (items.length === 0) { toast('Your cart is empty', 'error'); return; }
@@ -66,91 +46,35 @@ export default function Checkout() {
       const shippingAddress = selAddr
         ? { ...selAddr, pinCode: selAddr.postalCode }
         : { fullName: addr.fullName, phone: addr.phone, addressLine1: addr.line1, city: addr.city, state: addr.state, postalCode: addr.pinCode, pinCode: addr.pinCode, country: addr.country };
-      
-      const orderRes = await Orders.place({
+
+      const r = await placeAndPay({
         items: items.map(i => ({ productID: i.ProductID, quantity: i.Quantity })),
         shippingAddress,
-        paymentMethod: payMethod,
-        shippingOption: 'standard',
+        payMethod,
+        onPaymentFailed: reason => { toast(`Payment failed: ${reason}`, 'error'); setPlacing(false); },
       });
-      const orderID = orderRes.data.orderID;
 
-      if (payMethod === 'cod') {
+      if (r.kind === 'cod') {
         clearCart();
         toast('Order placed! Pay on delivery.', 'success');
-        navigate(`/orders/${orderID}`);
-        return;
+        navigate(`/orders/${r.orderID}`);
+      } else if (r.kind === 'paid') {
+        clearCart();
+        toast('Payment successful! Order confirmed.', 'success');
+        navigate(`/orders/${r.orderID}`);
+      } else if (r.kind === 'verify_failed') {
+        toast(r.error, 'error');
+        navigate(`/orders/${r.orderID}`);
+      } else if (r.kind === 'gateway_unavailable') {
+        toast('Payment gateway unavailable. Try again.', 'error'); setPlacing(false);
+      } else {
+        setPlacing(false); toast('Payment cancelled', 'info');
       }
-
-      const payRes = await Payments.initiate({ orderID, gateway: 'razorpay' });
-      const payData = payRes.data;
-      const loaded = await loadRazorpay();
-      if (!loaded) { toast('Payment gateway unavailable. Try again.', 'error'); setPlacing(false); return; }
-      
-      const rzp = new window.Razorpay({
-        key: payData.keyID || import.meta.env.VITE_RAZORPAY_KEY_ID,
-        order_id: payData.gatewayOrderID,
-        theme: { color: '#f0c14b' },
-        handler: async response => {
-          try {
-            await Payments.verify({
-              orderID,
-              gateway: 'razorpay',
-              gatewayOrderID: response.razorpay_order_id,
-              gatewayPaymentID: response.razorpay_payment_id,
-              signature: response.razorpay_signature,
-            });
-            clearCart();
-            toast('Payment successful! Order confirmed.', 'success');
-            navigate(`/orders/${orderID}`);
-          } catch (e) {
-            toast(e?.error || 'Payment verification failed', 'error');
-            navigate(`/orders/${orderID}`);
-          }
-        },
-        modal: { ondismiss: () => { setPlacing(false); toast('Payment cancelled', 'info'); } }
-      });
-      rzp.on('payment.failed', e => {
-        toast(`Payment failed: ${e.error?.description || 'Unknown error'}`, 'error');
-        setPlacing(false);
-      });
-      rzp.open();
     } catch (e) {
       toast(e?.error || 'Could not place order', 'error');
       setPlacing(false);
     }
   };
-
-  const PAYMENT_METHODS = [
-    { 
-      value: 'upi', 
-      label: 'UPI', 
-      desc: 'Pay with UPI apps like PhonePe, GPay, Paytm',
-      icon: '📱',
-      badges: ['PhonePe', 'Google Pay', 'Paytm', 'BHIM UPI']
-    },
-    { 
-      value: 'credit_card', 
-      label: 'Credit or debit card', 
-      desc: 'Visa, Mastercard, Rupay and more',
-      icon: '💳',
-      badges: ['Visa', 'Mastercard', 'Rupay', 'American Express']
-    },
-    { 
-      value: 'netbanking', 
-      label: 'Net Banking', 
-      desc: 'All Indian banks',
-      icon: '🏦',
-      badges: []
-    },
-    { 
-      value: 'cod', 
-      label: 'Cash on Delivery/Pay on Delivery', 
-      desc: 'Pay in cash or UPI when you receive',
-      icon: '💵',
-      badges: []
-    }
-  ];
 
   return (
     <div style={{ backgroundColor: '#f0f2f2', minHeight: '100vh', paddingBottom: 40 }}>
@@ -300,10 +224,10 @@ export default function Checkout() {
                     <img 
                       src={item.ImageURLs ? JSON.parse(item.ImageURLs)[0] : 'https://via.placeholder.com/60'} 
                       style={{ width: 60, height: 60, objectFit: 'cover', borderRadius: 4, border: '1px solid #ddd' }}
-                      alt={item.Name}
+                      alt={item.ProductName || item.Name}
                     />
                     <div style={{ flex: 1 }}>
-                      <div style={{ fontSize: 13, marginBottom: 4 }}>{item.Name}</div>
+                      <div style={{ fontSize: 13, marginBottom: 4 }}>{item.ProductName || item.Name}</div>
                       <div style={{ fontSize: 12, color: '#565959' }}>Qty: {item.Quantity}</div>
                     </div>
                   </div>

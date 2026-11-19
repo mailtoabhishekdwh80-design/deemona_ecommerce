@@ -2,6 +2,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useCart } from '../context/CartContext.jsx';
+import { useAuth } from '../context/AuthContext.jsx';
+import { Addresses, AI } from '../api/index.js';
+import { normAddr, PAYMENT_METHODS, placeAndPay, payForOrder } from '../lib/checkoutFlow.js';
 import { LANGS, localeFor, getSavedLang, saveLang } from '../lib/languages.js';
 
 const BASE = import.meta.env.VITE_API_URL || '/api';
@@ -13,11 +16,16 @@ const SUGGESTIONS = [
   'Gift ideas under ₹1,000',
   'मेरे लिए अच्छे रनिंग शूज़ सुझाओ',
 ];
+const SUGGESTIONS_IN = ['Show my cart', 'Where is my order?', 'Phone under ₹20,000 with a good camera'];
+const SUGGESTIONS_OUT = ['Sign me in', ...SUGGESTIONS.slice(0, 3)];
 
 const WELCOME = {
   role: 'assistant',
-  text: "Hi! I'm the Deemona Assistant. Tell me what you're looking for — in English, Hindi or your own language, by typing or by tapping the mic — and I'll find, compare and add products to your cart.",
+  text: "Hi! I'm the Deemona Assistant. Tell me what you're looking for — in English, Hindi or your own language, by typing or by tapping the mic — and I'll find and compare products, add them to your cart, sign you in and check you out.",
 };
+
+const newId = () => `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+const firstName = u => u?.firstName || u?.firstname || u?.FirstName || (u?.email ? String(u.email).split('@')[0] : '');
 
 const inr = n => '₹' + Number(n || 0).toLocaleString('en-IN');
 
@@ -60,6 +68,204 @@ async function readSSE(res, onEvent) {
   }
 }
 
+// Sign-in form shown inside the chat. The password is typed here, goes straight to the sign-in API, and is never
+// part of a chat message, so it is never sent to the AI provider or saved in the chat history.
+function SignInCard({ msg, signedIn, onSignedIn }) {
+  const { loginCustomer } = useAuth();
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
+  const [need2fa, setNeed2fa] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  if (msg.done || signedIn) {
+    return <div className="dcw-note ok">✓ {msg.who ? `Signed in as ${msg.who}` : 'You are signed in'}</div>;
+  }
+
+  const submit = async e => {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true); setErr('');
+    try {
+      const r = await loginCustomer(email.trim(), password, need2fa ? code.trim() : undefined);
+      if (r?.requires2FA) { setNeed2fa(true); setBusy(false); return; }
+      setPassword('');
+      onSignedIn(r?.customer || {});
+    } catch (ex) {
+      setErr((typeof ex === 'string' ? ex : ex?.error || ex?.message) || 'Could not sign in. Please try again.');
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form className="dcw-form" onSubmit={submit} autoComplete="on">
+      <div className="dcw-form-title">Sign in to Deemona</div>
+      <input type="email" name="email" autoComplete="username" placeholder="Email" value={email}
+        onChange={e => setEmail(e.target.value)} required disabled={busy || need2fa} />
+      <input type="password" name="password" autoComplete="current-password" placeholder="Password" value={password}
+        onChange={e => setPassword(e.target.value)} required disabled={busy || need2fa} />
+      {need2fa && (
+        <input inputMode="numeric" autoComplete="one-time-code" placeholder="6-digit code from your authenticator app"
+          value={code} onChange={e => setCode(e.target.value)} required autoFocus disabled={busy} />
+      )}
+      {err && <div className="dcw-form-err" role="alert">{err}</div>}
+      <button type="submit" className="dcw-primary" disabled={busy || !email || !password || (need2fa && !code)}>
+        {busy ? 'Signing in…' : need2fa ? 'Verify and sign in' : 'Sign in'}
+      </button>
+      <div className="dcw-form-foot">New here? <Link to="/auth">Create an account</Link></div>
+      <div className="dcw-form-foot">Your password goes straight to Deemona. It is never shared with the assistant.</div>
+    </form>
+  );
+}
+
+const EMPTY_ADDR = { fullName: '', phone: '', line1: '', city: '', state: '', pinCode: '' };
+const validNewAddr = a => a.fullName.trim() && a.line1.trim() && a.city.trim() && a.state.trim()
+  && /^\d{6}$/.test(a.pinCode.trim()) && a.phone.replace(/\D/g, '').length >= 10;
+
+// Checkout inside the chat. The customer reviews everything and taps the button: the assistant cannot place an order.
+function CheckoutCard({ msg, onPatch, onResult, closeOnMobile }) {
+  const { fetchCart } = useCart();
+  const [data, setData] = useState(null);          // { items, estimate }
+  const [loadErr, setLoadErr] = useState('');
+  const [addresses, setAddresses] = useState(null);
+  const [addrId, setAddrId] = useState(msg.addressId ?? null);
+  const [adding, setAdding] = useState(false);
+  const [form, setForm] = useState(EMPTY_ADDR);
+  const [saveNew, setSaveNew] = useState(true);
+  const [pay, setPay] = useState(msg.paymentMethod || 'upi');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const result = msg.result;
+
+  useEffect(() => {
+    if (result) return undefined;
+    let live = true;
+    (async () => {
+      try {
+        const [q, a] = await Promise.all([AI.checkout(), Addresses.list().catch(() => null)]);
+        if (!live) return;
+        setData(q.data);
+        const raw = a?.data?.data || a?.data || [];
+        const list = (Array.isArray(raw[0]) ? raw[0] : raw).map(normAddr);
+        setAddresses(list);
+        setAddrId(id => (list.some(x => x.addressid === id || x.addressId === id) ? id : (list.find(x => x.isdefault || x.isDefault) || list[0])?.addressid ?? list[0]?.addressId ?? null));
+        if (!list.length) setAdding(true);
+      } catch (ex) {
+        if (live) setLoadErr(ex?.error || 'Could not load your checkout. Please try again.');
+      }
+    })();
+    return () => { live = false; };
+  }, [result]);
+
+  if (result) {
+    const r = result;
+    return (
+      <div className={`dcw-note ${r.kind === 'cancelled' || r.kind === 'verify_failed' || r.kind === 'gateway_unavailable' ? 'warn' : 'ok'}`}>
+        {r.kind === 'cod' && <>✓ Order #{r.orderID} placed. Pay ₹{Number(r.total || 0).toLocaleString('en-IN')} on delivery.</>}
+        {r.kind === 'paid' && <>✓ Payment received. Order #{r.orderID} is confirmed.</>}
+        {(r.kind === 'cancelled' || r.kind === 'gateway_unavailable') && <>Order #{r.orderID} is saved but not paid yet.</>}
+        {r.kind === 'verify_failed' && <>We could not confirm the payment for order #{r.orderID} yet. If money left your account it will be confirmed shortly.</>}
+        <div className="dcw-note-links">
+          <Link to={`/orders/${r.orderID}`} onClick={closeOnMobile}>View order →</Link>
+          {(r.kind === 'cancelled' || r.kind === 'gateway_unavailable') && (
+            <button type="button" className="dcw-linkbtn" disabled={busy} onClick={() => run(() => payForOrder(r.orderID, { onPaymentFailed: setErr }), r)}>Pay now</button>
+          )}
+        </div>
+        {err && <div className="dcw-form-err">{err}</div>}
+      </div>
+    );
+  }
+  if (loadErr) return <div className="dcw-note warn">{loadErr}</div>;
+  if (!data || addresses === null) return <div className="dcw-note">Preparing your checkout…</div>;
+
+  const est = data.estimate;
+  const inr0 = n => '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+  const chosen = addresses.find(a => (a.addressid ?? a.addressId) === addrId);
+  const canPlace = !busy && (adding ? validNewAddr(form) : Boolean(chosen));
+
+  // Runs placeAndPay-style work and turns the outcome into the card's result.
+  async function run(job, prev) {
+    setBusy(true); setErr('');
+    try {
+      const r = await job();
+      const final = { ...(prev || {}), ...r };
+      if (r.kind === 'cod' || r.kind === 'paid') { onPatch({ result: final }); fetchCart?.(); }
+      else if (r.kind === 'cancelled' || r.kind === 'gateway_unavailable' || r.kind === 'verify_failed') onPatch({ result: final });
+      onResult(final);
+    } catch (ex) {
+      setErr(ex?.error || ex?.message || 'Could not place the order. Please try again.');
+    } finally { setBusy(false); }
+  }
+
+  const place = () => run(async () => {
+    let shippingAddress;
+    if (adding) {
+      shippingAddress = { fullName: form.fullName.trim(), phone: form.phone.trim(), addressLine1: form.line1.trim(), city: form.city.trim(), state: form.state.trim(), postalCode: form.pinCode.trim(), pinCode: form.pinCode.trim(), country: 'India' };
+      if (saveNew) { try { await Addresses.create({ fullName: shippingAddress.fullName, phone: shippingAddress.phone, line1: shippingAddress.addressLine1, city: shippingAddress.city, state: shippingAddress.state, pinCode: shippingAddress.pinCode }); } catch { /* saving is a convenience; never block the order */ } }
+    } else {
+      shippingAddress = { ...chosen, pinCode: chosen.postalCode };
+    }
+    return placeAndPay({
+      items: data.items.map(i => ({ productID: i.id, quantity: i.quantity })),
+      shippingAddress, payMethod: pay, onPaymentFailed: reason => setErr(`Payment failed: ${reason}`),
+    });
+  });
+
+  return (
+    <div className="dcw-form dcw-checkout">
+      <div className="dcw-form-title">Checkout</div>
+
+      <div className="dcw-co-items">
+        {data.items.map(i => (
+          <div key={i.id} className="dcw-co-line"><span>{i.name} × {i.quantity}</span><span>{inr0(i.price * i.quantity)}</span></div>
+        ))}
+        <div className="dcw-co-line sub"><span>Items</span><span>{inr0(est.subtotal)}</span></div>
+        <div className="dcw-co-line sub"><span>GST</span><span>{inr0(est.tax)}</span></div>
+        <div className="dcw-co-line sub"><span>Delivery</span><span>{est.shipping === 0 ? 'FREE' : inr0(est.shipping)}</span></div>
+        <div className="dcw-co-line total"><span>Total</span><span>{inr0(est.total)}</span></div>
+      </div>
+
+      <div className="dcw-co-h">Deliver to</div>
+      {!adding && addresses.map(a => {
+        const id = a.addressid ?? a.addressId;
+        return (
+          <label key={id} className={`dcw-opt${addrId === id ? ' on' : ''}`}>
+            <input type="radio" name={`addr-${msg.id}`} checked={addrId === id} onChange={() => setAddrId(id)} disabled={busy} />
+            <span><strong>{a.fullName}</strong><br />{a.addressLine1}, {a.city}, {a.state} {a.postalCode}</span>
+          </label>
+        );
+      })}
+      {adding && (
+        <div className="dcw-addr-form">
+          {[['fullName', 'Full name'], ['phone', 'Mobile number'], ['line1', 'Address'], ['city', 'City'], ['state', 'State'], ['pinCode', '6-digit PIN code']].map(([k, label]) => (
+            <input key={k} placeholder={label} value={form[k]} disabled={busy} inputMode={k === 'phone' || k === 'pinCode' ? 'numeric' : undefined}
+              onChange={e => setForm(f => ({ ...f, [k]: e.target.value }))} />
+          ))}
+          <label className="dcw-check"><input type="checkbox" checked={saveNew} onChange={e => setSaveNew(e.target.checked)} /> Save this address</label>
+        </div>
+      )}
+      {addresses.length > 0 && (
+        <button type="button" className="dcw-linkbtn" disabled={busy} onClick={() => setAdding(v => !v)}>{adding ? '← Use a saved address' : '+ Add a new address'}</button>
+      )}
+
+      <div className="dcw-co-h">Pay with</div>
+      {PAYMENT_METHODS.map(m => (
+        <label key={m.value} className={`dcw-opt${pay === m.value ? ' on' : ''}`}>
+          <input type="radio" name={`pay-${msg.id}`} checked={pay === m.value} onChange={() => setPay(m.value)} disabled={busy} />
+          <span>{m.icon} {m.label}</span>
+        </label>
+      ))}
+
+      {err && <div className="dcw-form-err" role="alert">{err}</div>}
+      <button type="button" className="dcw-primary" disabled={!canPlace} onClick={place}>
+        {busy ? 'Working…' : pay === 'cod' ? `Place order · ${inr0(est.total)}` : `Pay ${inr0(est.total)} and place order`}
+      </button>
+      <div className="dcw-form-foot">You place the order yourself. The assistant cannot place orders or take payment.</div>
+    </div>
+  );
+}
+
 function ProductCard({ p, onOpen }) {
   return (
     <Link to={`/product/${p.id}`} onClick={onOpen} className="dcw-card">
@@ -77,6 +283,8 @@ function ProductCard({ p, onOpen }) {
 export default function ChatWidget() {
   const { pathname } = useLocation();
   const cart = useCart();
+  const { user, isAdmin, logout } = useAuth();
+  const signedIn = Boolean(user) && !isAdmin;       // admins browse the shop as guests as far as the assistant goes
   const [enabled, setEnabled] = useState(false);
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState(loadSaved);
@@ -88,6 +296,12 @@ export default function ChatWidget() {
   const [speakingIdx, setSpeakingIdx] = useState(null);
   const endRef = useRef(null);
   const recogRef = useRef(null);
+  const messagesRef = useRef(messages);
+
+  // Every change to the chat goes through here so the latest list is always available, even inside callbacks
+  // created before a sign-in or a streamed reply arrived.
+  const update = fn => { const next = fn(messagesRef.current); messagesRef.current = next; setMessages(next); };
+  const patchMsg = (id, patch) => update(m => m.map(x => (x.id === id ? { ...x, ...patch } : x)));
 
   useEffect(() => {
     fetch(`${BASE}/ai/status`).then(r => r.json())
@@ -138,16 +352,45 @@ export default function ChatWidget() {
     window.speechSynthesis.speak(u);
   };
 
+  const closeOnMobile = () => { if (window.innerWidth <= 480) setOpen(false); };
+
+  // Shows the sign-in form. `auto` = the assistant asked for it in the middle of a task, so it carries on afterwards.
+  const showSignIn = auto => {
+    if (signedIn || messagesRef.current.some(m => m.kind === 'signin' && !m.done)) return;
+    update(m => [...m, { role: 'assistant', kind: 'signin', id: newId(), auto: Boolean(auto) }]);
+  };
+
+  const onSignedIn = (msgId, auto, customer) => {
+    const who = firstName(customer) || 'you';
+    patchMsg(msgId, { done: true, who });
+    if (auto) send("I've signed in now. Please continue.");
+    else update(m => [...m, { role: 'assistant', text: `Welcome, ${who}! What are you looking for today?` }]);
+  };
+
+  const showCheckout = (addressId = null, paymentMethod = null) => {
+    if (messagesRef.current.some(m => m.kind === 'checkout' && !m.result)) return;
+    update(m => [...m, { role: 'assistant', kind: 'checkout', id: newId(), addressId, paymentMethod }]);
+  };
+
+  // Signing out also clears the chat from this device: it may hold cart and order details.
+  const signOutNow = async () => {
+    window.speechSynthesis?.cancel();
+    await logout();
+    const fresh = [WELCOME, { role: 'assistant', text: 'You are signed out, and this chat was cleared from this device. Sign in again any time to see your cart and orders.' }];
+    messagesRef.current = fresh; setMessages(fresh); setInput('');
+  };
+
   const send = async (textArg) => {
     const text = (textArg ?? input).trim();
     if (!text || busy) return;
     setInput('');
-    const next = [...messages, { role: 'user', text }];
+    const next = [...messagesRef.current, { role: 'user', text }];
+    messagesRef.current = next;
     setMessages(next);
     setBusy(true);
     setStatus('Thinking…');
 
-    const history = next.filter(m => m !== WELCOME).slice(-10).map(m => ({ role: m.role, content: m.text }));
+    const history = next.filter(m => m !== WELCOME && m.text).slice(-10).map(m => ({ role: m.role, content: m.text }));
     const post = (withAuth) => {
       const token = localStorage.getItem('access_token');
       return fetch(`${BASE}/ai/chat`, {
@@ -172,24 +415,29 @@ export default function ChatWidget() {
         if (event === 'status') setStatus(data.text || 'Working…');
         if (event === 'reply') {
           got = true;
-          setMessages(m => [...m, { role: 'assistant', text: data.text, products: data.products || [], cartChanged: Boolean(data.cartChanged) }]);
+          const actions = data.actions || [];
+          if (actions.some(a => a.type === 'signout')) { signOutNow(); return; }
+          update(m => [...m, { role: 'assistant', text: data.text, products: data.products || [], cartChanged: Boolean(data.cartChanged) }]);
           if (data.cartChanged) cart?.fetchCart?.();
+          if (actions.some(a => a.type === 'signin')) showSignIn(true);
+          const co = actions.find(a => a.type === 'checkout');
+          if (co) showCheckout(co.addressId, co.paymentMethod);
         }
         if (event === 'error') {
           got = true;
-          setMessages(m => [...m, { role: 'assistant', text: data.message, error: true }]);
+          update(m => [...m, { role: 'assistant', text: data.message, error: true }]);
         }
       });
       if (!got) throw new Error('The connection dropped. Please try again.');
     } catch (e) {
-      setMessages(m => [...m, { role: 'assistant', text: e.message || 'Something went wrong.', error: true }]);
+      update(m => [...m, { role: 'assistant', text: e.message || 'Something went wrong.', error: true }]);
     } finally {
       setBusy(false);
       setStatus('');
     }
   };
 
-  const reset = () => { setMessages([WELCOME]); setInput(''); };
+  const reset = () => { messagesRef.current = [WELCOME]; setMessages([WELCOME]); setInput(''); };
 
   return (
     <>
@@ -206,7 +454,10 @@ export default function ChatWidget() {
           <div className="dcw-head">
             <div>
               <div className="dcw-title">Deemona Assistant</div>
-              <div className="dcw-sub">Find · Compare · Add to cart</div>
+              <div className="dcw-sub">
+                {signedIn ? <>Hi {firstName(user) || 'there'} · <button type="button" className="dcw-headlink" onClick={signOutNow}>Sign out</button></>
+                  : <>Find · Cart · Checkout · <button type="button" className="dcw-headlink" onClick={() => showSignIn(false)}>Sign in</button></>}
+              </div>
             </div>
             <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
               <select className="dcw-lang" value={lang} onChange={e => changeLang(e.target.value)} title="Reply language">
@@ -219,6 +470,18 @@ export default function ChatWidget() {
 
           <div className="dcw-body">
             {messages.map((m, i) => (
+              m.kind === 'signin' ? (
+                <div key={m.id || i} className="dcw-row assistant">
+                  <SignInCard msg={m} signedIn={signedIn} onSignedIn={c => onSignedIn(m.id, m.auto, c)} />
+                </div>
+              ) : m.kind === 'checkout' ? (
+                <div key={m.id || i} className="dcw-row assistant">
+                  {signedIn || m.result
+                    ? <CheckoutCard msg={m} closeOnMobile={closeOnMobile} onPatch={p => patchMsg(m.id, p)}
+                        onResult={r => update(list => [...list, { role: 'assistant', text: r.kind === 'cod' ? `Your order #${r.orderID} is placed (Cash on Delivery).` : r.kind === 'paid' ? `Payment received. Your order #${r.orderID} is confirmed.` : r.kind === 'verify_failed' ? `Order #${r.orderID} was created but the payment could not be confirmed yet.` : `Order #${r.orderID} is saved but not paid yet.` }])} />
+                    : <div className="dcw-note warn">Please sign in to check out.</div>}
+                </div>
+              ) : (
               <div key={i} className={`dcw-row ${m.role}`}>
                 <div className={`dcw-bubble ${m.role}${m.error ? ' err' : ''}`}>
                   {m.role === 'assistant' ? renderText(m.text) : m.text}
@@ -246,16 +509,20 @@ export default function ChatWidget() {
                   </Link>
                 )}
                 {m.cartChanged && (
-                  <Link className="dcw-compare" to="/checkout" onClick={() => window.innerWidth <= 480 && setOpen(false)}>
-                    Go to checkout →
-                  </Link>
+                  <div className="dcw-actions">
+                    {signedIn && <button type="button" className="dcw-linkbtn" onClick={() => showCheckout()}>Check out here →</button>}
+                    <Link className="dcw-compare" to="/checkout" onClick={() => window.innerWidth <= 480 && setOpen(false)}>
+                      Open full checkout page →
+                    </Link>
+                  </div>
                 )}
               </div>
+              )
             ))}
 
             {messages.length === 1 && !busy && (
               <div className="dcw-suggest">
-                {SUGGESTIONS.map(s => <button key={s} onClick={() => send(s)}>{s}</button>)}
+                {(signedIn ? SUGGESTIONS_IN : SUGGESTIONS_OUT).map(s => <button key={s} onClick={() => send(s)}>{s}</button>)}
               </div>
             )}
 
@@ -328,6 +595,35 @@ const CSS = `
 .dcw-card-rating{font-size:11px;color:#c45500;margin-top:2px}
 .dcw-compare{align-self:flex-start;margin-top:4px;font-size:13px;font-weight:600;color:#007185;text-decoration:none}
 .dcw-compare:hover{text-decoration:underline}
+.dcw-headlink{background:none;border:none;padding:0;color:#f0c14b;font-size:11px;font-weight:700;cursor:pointer;text-decoration:underline}
+.dcw-form{background:#fff;border:1px solid #e3e6e6;border-radius:12px;border-top-left-radius:4px;padding:12px;display:flex;flex-direction:column;gap:8px;width:92%;max-width:340px}
+.dcw-form-title{font-weight:700;font-size:14px;color:#0F1111}
+.dcw-form input:not([type=radio]):not([type=checkbox]){padding:9px 10px;border:1px solid #888c8c;border-radius:8px;font-size:14px;outline:none;min-width:0}
+.dcw-form input:focus{border-color:#e77600;box-shadow:0 0 0 3px rgba(228,121,17,.2)}
+.dcw-primary{padding:10px;border:1px solid #a88734;border-radius:8px;cursor:pointer;font-weight:700;font-size:14px;background:linear-gradient(to bottom,#f7dfa5,#f0c14b);color:#111}
+.dcw-primary:disabled{opacity:.5;cursor:default}
+.dcw-form-err{font-size:12px;color:#b12704;background:#fff4f4;border:1px solid #f5c2c2;border-radius:6px;padding:6px 8px}
+.dcw-form-foot{font-size:11px;color:#565959;line-height:1.35}
+.dcw-form-foot a,.dcw-note a{color:#007185}
+.dcw-note{font-size:13px;line-height:1.4;background:#fff;border:1px solid #e3e6e6;border-radius:10px;padding:9px 12px;max-width:92%;color:#0F1111}
+.dcw-note.ok{background:#f0faf0;border-color:#b6e0b6;color:#0a5c0a}
+.dcw-note.warn{background:#fff8e6;border-color:#f0d58a;color:#7a5200}
+.dcw-note-links{display:flex;gap:14px;margin-top:6px;font-weight:600}
+.dcw-linkbtn{background:none;border:none;padding:0;font-size:13px;font-weight:600;color:#007185;cursor:pointer;text-align:left}
+.dcw-linkbtn:hover{text-decoration:underline}.dcw-linkbtn:disabled{opacity:.5;cursor:default}
+.dcw-actions{display:flex;flex-direction:column;align-items:flex-start;gap:2px;margin-top:4px}
+.dcw-checkout{max-width:360px}
+.dcw-co-items{border:1px solid #e7e7e7;border-radius:8px;padding:8px;background:#fafafa}
+.dcw-co-line{display:flex;justify-content:space-between;gap:10px;font-size:12px;padding:2px 0}
+.dcw-co-line.sub{color:#565959;border-top:1px dashed #e0e0e0;margin-top:2px;padding-top:4px}
+.dcw-co-line.sub + .dcw-co-line.sub{border-top:none;margin-top:0;padding-top:2px}
+.dcw-co-line.total{font-size:14px;font-weight:700;color:#b12704;border-top:1px solid #ddd;margin-top:4px;padding-top:5px}
+.dcw-co-h{font-size:12px;font-weight:700;color:#c45500;margin-top:4px}
+.dcw-opt{display:flex;gap:8px;align-items:flex-start;font-size:12px;line-height:1.35;padding:7px 8px;border:1px solid #ddd;border-radius:8px;cursor:pointer}
+.dcw-opt.on{border-color:#e77600;background:#fffbea}
+.dcw-opt input{margin-top:2px;accent-color:#e77600}
+.dcw-addr-form{display:grid;grid-template-columns:1fr;gap:6px}
+.dcw-check{display:flex;gap:6px;align-items:center;font-size:12px;color:#565959}
 .dcw-suggest{display:flex;flex-wrap:wrap;gap:6px}
 .dcw-suggest button{background:#fff;border:1px solid #d5d9d9;border-radius:16px;padding:6px 11px;font-size:12px;cursor:pointer;color:#0F1111}
 .dcw-suggest button:hover{border-color:#f0c14b;background:#fffbea}

@@ -64,6 +64,9 @@ const SORTS = {
   rating:     'p.averagerating DESC NULLS LAST, p.reviewscount DESC NULLS LAST',
 };
 
+// Payment methods the checkout card offers (the same four as the Checkout page).
+const PAY_METHODS = ['upi', 'credit_card', 'net_banking', 'cod'];
+
 // ── Tool definitions (provider-neutral JSON Schema) ───────────────────────
 const TOOLS = [
   {
@@ -129,6 +132,67 @@ const TOOLS = [
         quantity:   { type: 'integer', minimum: 1, maximum: 10 },
       },
       required: ['product_id'],
+    },
+  },
+  {
+    name: 'update_cart_item',
+    description: 'Set the exact quantity of a product that is already in the signed-in customer\'s cart. Only when the customer asks to change a quantity.',
+    parameters: {
+      type: 'object',
+      properties: {
+        product_id: { type: 'integer' },
+        quantity:   { type: 'integer', minimum: 1, maximum: 10 },
+      },
+      required: ['product_id', 'quantity'],
+    },
+  },
+  {
+    name: 'remove_from_cart',
+    description: 'Remove a product from the signed-in customer\'s cart. Only when the customer asks to remove it.',
+    parameters: {
+      type: 'object',
+      properties: { product_id: { type: 'integer' } },
+      required: ['product_id'],
+    },
+  },
+  {
+    name: 'get_addresses',
+    description: "List the signed-in customer's saved delivery addresses (the phone number is partly hidden).",
+    parameters: { type: 'object', properties: {} },
+  },
+  {
+    name: 'show_signin',
+    description: 'Show the sign-in form inside the chat. Call it when the customer wants to sign in or log in, or when an action needs a signed-in customer. The customer types their email and password into the form, never into the chat: never ask for a password, one-time code or email address in your reply.',
+    parameters: { type: 'object', properties: {} },
+  },
+  {
+    name: 'sign_out',
+    description: 'Sign the customer out of Deemona. Only when the customer clearly asks to sign out or log out.',
+    parameters: { type: 'object', properties: {} },
+  },
+  {
+    name: 'start_checkout',
+    description: 'Open the checkout card in the chat for the signed-in customer. The card shows the cart, delivery address, payment method and total, and the customer taps "Place order" themselves: you cannot place an order or take payment. Optionally pre-select a saved address (address_id from get_addresses) and a payment method the customer asked for.',
+    parameters: {
+      type: 'object',
+      properties: {
+        address_id:     { type: 'integer', description: 'A saved address id from get_addresses' },
+        payment_method: { type: 'string', enum: PAY_METHODS, description: 'upi, credit_card, net_banking or cod' },
+      },
+    },
+  },
+  {
+    name: 'my_orders',
+    description: "List the signed-in customer's most recent orders with their status. Read-only.",
+    parameters: { type: 'object', properties: { limit: { type: 'integer', minimum: 1, maximum: 10 } } },
+  },
+  {
+    name: 'track_order',
+    description: "Get the status, payment status and shipment tracking of one of the signed-in customer's orders. Read-only.",
+    parameters: {
+      type: 'object',
+      properties: { order_id: { type: 'integer' } },
+      required: ['order_id'],
     },
   },
 ];
@@ -280,9 +344,137 @@ async function addToCart(userId, productId, quantity = 1) {
   return { ok: true, product: prod.name, quantityInCart: newQty };
 }
 
+async function cartRow(userId, productId) {
+  const { rows: [r] } = await pool.query(
+    `SELECT ci.cartitemid, ci.quantity, p.productid, p.name, p.stockquantity
+     FROM cartitems ci JOIN carts c ON c.cartid = ci.cartid JOIN products p ON p.productid = ci.productid
+     WHERE c.customerid = $1 AND ci.productid = $2`,
+    [userId, Number(productId)]
+  );
+  return r;
+}
+
+async function updateCartItem(userId, productId, quantity) {
+  const qty = Math.min(Math.max(parseInt(quantity, 10) || 0, 1), 10);
+  const row = await cartRow(userId, productId);
+  if (!row) return { ok: false, error: 'That product is not in the cart' };
+  if (qty > Number(row.stockquantity)) return { ok: false, error: `Only ${row.stockquantity} in stock` };
+  await pool.query('UPDATE cartitems SET quantity = $1 WHERE cartitemid = $2', [qty, row.cartitemid]);
+  return { ok: true, product: row.name, quantityInCart: qty };
+}
+
+async function removeFromCart(userId, productId) {
+  const row = await cartRow(userId, productId);
+  if (!row) return { ok: false, error: 'That product is not in the cart' };
+  await pool.query('DELETE FROM cartitems WHERE cartitemid = $1', [row.cartitemid]);
+  return { ok: true, removed: row.name };
+}
+
+const maskPhone = p => { const d = String(p || '').replace(/\D/g, ''); return d.length > 4 ? `${'•'.repeat(d.length - 4)}${d.slice(-4)}` : null; };
+
+async function getAddresses(userId) {
+  const { rows } = await pool.query(
+    'SELECT addressid, fullname, phone, line1, line2, city, state, pincode, isdefault FROM customeraddresses WHERE customerid = $1 ORDER BY isdefault DESC, createdat DESC LIMIT 10',
+    [userId]
+  );
+  return rows.map(a => ({
+    id: a.addressid, name: a.fullname, phone: maskPhone(a.phone),
+    address: [a.line1, a.line2].filter(Boolean).join(', '), city: a.city, state: a.state, pinCode: a.pincode,
+    isDefault: Boolean(a.isdefault),
+  }));
+}
+
+// Price estimate shown on the checkout card. It mirrors POST /orders in routes/commerce.js (18% GST, 5% on Food & Grocery,
+// 0% on Books; standard delivery free from ₹499, else ₹49). A test places a real order and compares, so drift is caught.
+const GST_RATES = { 'Books': 0, 'Food & Grocery': 0.05 };
+const round2 = n => Math.round(n * 100) / 100;
+function quote(lines) {
+  const subtotal = lines.reduce((s, l) => s + l.price * l.quantity, 0);
+  const tax = round2(lines.reduce((s, l) => s + l.price * l.quantity * (GST_RATES[l.category] ?? 0.18), 0));
+  const shipping = subtotal >= 499 ? 0 : 49;
+  return { subtotal: round2(subtotal), tax, shipping, total: round2(subtotal + tax + shipping) };
+}
+
+async function startCheckout(userId, { address_id, payment_method } = {}) {
+  const { rows } = await pool.query(
+    `SELECT ci.productid, ci.quantity, p.name, p.price, p.stockquantity, c2.categoryname
+     FROM cartitems ci JOIN carts c ON c.cartid = ci.cartid
+     JOIN products p ON p.productid = ci.productid AND ${isTrue('p.isactive')}
+     LEFT JOIN categories c2 ON c2.categoryid = p.categoryid
+     WHERE c.customerid = $1 ORDER BY ci.cartitemid`,
+    [userId]
+  );
+  if (!rows.length) return { ok: false, error: 'The cart is empty. Add a product first.' };
+  const problems = rows.filter(r => Number(r.quantity) > Number(r.stockquantity))
+    .map(r => `${r.name}: only ${r.stockquantity} in stock (cart has ${r.quantity})`);
+  if (problems.length) return { ok: false, error: 'Some items are not available in the quantity in the cart.', problems };
+
+  const lines = rows.map(r => ({ id: r.productid, name: r.name, quantity: Number(r.quantity), price: num(r.price), category: r.categoryname }));
+  const addresses = await getAddresses(userId);
+  let addr = null;
+  if (address_id != null) {
+    addr = addresses.find(a => a.id === Number(address_id));
+    if (!addr) return { ok: false, error: 'That address is not one of the customer\'s saved addresses' };
+  } else addr = addresses.find(a => a.isDefault) || addresses[0] || null;
+  const pay = PAY_METHODS.includes(payment_method) ? payment_method : null;
+  return {
+    ok: true,
+    items: lines.map(l => ({ id: l.id, name: l.name, quantity: l.quantity, price: l.price })),
+    estimate: quote(lines),
+    deliveryAddress: addr,
+    savedAddresses: addresses.length,
+    paymentMethod: pay,
+    note: 'The checkout card is now open. The customer chooses or confirms the address and payment method on it and taps "Place order". You cannot place the order.',
+    _action: { type: 'checkout', addressId: addr ? addr.id : null, paymentMethod: pay },
+  };
+}
+
+async function myOrders(userId, limit = 5) {
+  const n = Math.min(Math.max(parseInt(limit, 10) || 5, 1), 10);
+  const { rows } = await pool.query(
+    `SELECT o.orderid, o.status, o.paymentstatus, o.totalamount, o.orderdate, o.paymentmethod,
+            (SELECT COUNT(*)::int FROM orderitems WHERE orderid = o.orderid) AS items,
+            (SELECT p.name FROM orderitems oi JOIN products p ON p.productid = oi.productid WHERE oi.orderid = o.orderid ORDER BY oi.orderitemid LIMIT 1) AS firstitem
+     FROM orders o WHERE o.customerid = $1 ORDER BY o.orderid DESC LIMIT ${n}`,
+    [userId]
+  );
+  return {
+    orders: rows.map(o => ({
+      id: o.orderid, status: o.status, paymentStatus: o.paymentstatus, total: num(o.totalamount),
+      placedOn: o.orderdate ? new Date(o.orderdate).toISOString().slice(0, 10) : null,
+      items: o.items, firstItem: o.firstitem,
+    })),
+    ...(rows.length ? {} : { note: 'No orders yet.' }),
+  };
+}
+
+async function trackOrder(userId, orderId) {
+  const id = Number(orderId);
+  if (!Number.isInteger(id)) return { error: 'Invalid order' };
+  const { rows: [o] } = await pool.query(
+    `SELECT o.orderid, o.status, o.paymentstatus, o.paymentmethod, o.totalamount, o.orderdate,
+            s.shippingstatus, s.trackingnumber, s.carrier, s.estimateddeliverydate, s.actualdeliverydate
+     FROM orders o LEFT JOIN shipping s ON s.orderid = o.orderid
+     WHERE o.orderid = $1 AND o.customerid = $2`,
+    [id, userId]
+  );
+  if (!o) return { error: 'That order was not found on this customer\'s account' };
+  const day = d => (d ? new Date(d).toISOString().slice(0, 10) : null);
+  return {
+    id: o.orderid, status: o.status, paymentStatus: o.paymentstatus, paymentMethod: o.paymentmethod,
+    total: num(o.totalamount), placedOn: day(o.orderdate),
+    shipment: {
+      status: o.shippingstatus || null, carrier: o.carrier || null, trackingNumber: o.trackingnumber || null,
+      estimatedDelivery: day(o.estimateddeliverydate), deliveredOn: day(o.actualdeliverydate),
+    },
+  };
+}
+
 // ── Runner used by the assistant: returns a JSON string for the model ─────
 function createToolRunner({ userId }) {
-  const state = { shown: [], cartChanged: false };
+  // actions are things only the browser can do (show the sign-in form, sign out, open the checkout card)
+  const state = { shown: [], cartChanged: false, actions: [] };
+  const needSignIn = () => JSON.stringify({ error: 'Customer is not signed in. Call show_signin so they can sign in.' });
 
   async function run(name, input = {}) {
     try {
@@ -301,14 +493,49 @@ function createToolRunner({ userId }) {
           return JSON.stringify({ shown: state.shown.map(p => p.id) });
         }
         case 'view_cart':
-          if (!userId) return JSON.stringify({ error: 'Customer is not signed in' });
+          if (!userId) return needSignIn();
           return JSON.stringify(await viewCart(userId));
         case 'add_to_cart': {
-          if (!userId) return JSON.stringify({ error: 'Customer is not signed in' });
+          if (!userId) return needSignIn();
           const r = await addToCart(userId, input.product_id, input.quantity);
           if (r.ok) state.cartChanged = true;
           return JSON.stringify(r);
         }
+        case 'update_cart_item': {
+          if (!userId) return needSignIn();
+          const r = await updateCartItem(userId, input.product_id, input.quantity);
+          if (r.ok) state.cartChanged = true;
+          return JSON.stringify(r);
+        }
+        case 'remove_from_cart': {
+          if (!userId) return needSignIn();
+          const r = await removeFromCart(userId, input.product_id);
+          if (r.ok) state.cartChanged = true;
+          return JSON.stringify(r);
+        }
+        case 'get_addresses':
+          if (!userId) return needSignIn();
+          return JSON.stringify(await getAddresses(userId));
+        case 'show_signin':
+          if (userId) return JSON.stringify({ alreadySignedIn: true });
+          if (!state.actions.some(a => a.type === 'signin')) state.actions.push({ type: 'signin' });
+          return JSON.stringify({ ok: true, note: 'The sign-in form is now shown in the chat. Tell the customer to use it. When they have signed in they will message you.' });
+        case 'sign_out':
+          if (!userId) return JSON.stringify({ ok: true, note: 'The customer was not signed in.' });
+          if (!state.actions.some(a => a.type === 'signout')) state.actions.push({ type: 'signout' });
+          return JSON.stringify({ ok: true, note: 'The customer will be signed out as soon as you reply.' });
+        case 'start_checkout': {
+          if (!userId) return needSignIn();
+          const { _action, ...r } = await startCheckout(userId, input);
+          if (r.ok) state.actions.push(_action);
+          return JSON.stringify(r);
+        }
+        case 'my_orders':
+          if (!userId) return needSignIn();
+          return JSON.stringify(await myOrders(userId, input.limit));
+        case 'track_order':
+          if (!userId) return needSignIn();
+          return JSON.stringify(await trackOrder(userId, input.order_id));
         default:
           return JSON.stringify({ error: `Unknown tool ${name}` });
       }
@@ -321,4 +548,7 @@ function createToolRunner({ userId }) {
   return { run, state };
 }
 
-module.exports = { TOOLS, createToolRunner };
+// Same numbers the start_checkout tool gives the model, for the checkout card (no model involved).
+const checkoutSummary = userId => startCheckout(userId);
+
+module.exports = { TOOLS, createToolRunner, PAY_METHODS, checkoutSummary };

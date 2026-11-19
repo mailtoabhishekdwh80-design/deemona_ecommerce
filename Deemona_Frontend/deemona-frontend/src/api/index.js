@@ -259,4 +259,11 @@ export const Shipping = {
   slaBreaches:  ()        => api.get('/admin/shipping/sla-breaches'),
 };
 
+// ═══════════════════════════════════════════════════════════
+//  DEEMONA AI (checkout card)
+// ═══════════════════════════════════════════════════════════
+export const AI = {
+  checkout: () => api.get('/ai/checkout'),   // { items, estimate } for the signed-in customer's cart
+};
+
 export default api;

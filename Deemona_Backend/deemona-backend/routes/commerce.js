@@ -398,7 +398,7 @@ router.post('/orders', authenticate,
       }
 
       const shippingCosts = { standard: subTotal >= 499 ? 0 : 49, express: 99, same_day: 199 };
-      const shippingAmt = shippingCosts[shippingOption] || 49;
+      const shippingAmt = shippingCosts[shippingOption] ?? 49;   // ?? not ||: standard delivery is 0 on orders of ₹499 or more, and 0 is a real value
       const taxAmt = Math.round(enriched.reduce((s, i) => s + (parseFloat(i.price) * i.quantity * i.gstRate), 0) * 100) / 100;
       const total = Math.max(0, subTotal + taxAmt + shippingAmt - discountAmt - pointsDiscount);
 

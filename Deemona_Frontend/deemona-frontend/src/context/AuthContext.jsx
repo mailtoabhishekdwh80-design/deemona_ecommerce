@@ -41,17 +41,8 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
-  const login = useCallback(async (email, password, totpCode) => {
-    let d;
-    try {
-      d = await Auth.adminLogin({ email, password, ...(totpCode && { totpCode }) });
-    } catch (err) {
-      // Only "not an admin account" falls through to the customer sign-in. A wrong 2FA code, a locked account
-      // or an inactive admin must show its own message instead of being retried as a customer.
-      const notAdmin = err?.error === 'Invalid credentials';
-      if (!notAdmin && err?.error) throw err;
-      d = await Auth.login({ email, password, ...(totpCode && { totpCode }) });
-    }
+  // Stores the session the server returned and sets the signed-in user.
+  const finishLogin = (d) => {
     if (d.data?.requires2FA) return { requires2FA: true };
     localStorage.setItem('access_token',  d.data.accessToken);
     if (d.data.refreshToken) localStorage.setItem('refresh_token', d.data.refreshToken); else localStorage.removeItem('refresh_token');
@@ -63,6 +54,26 @@ export function AuthProvider({ children }) {
     if (decoded.scope === '2fa_setup') userData = { ...userData, role: decoded.role || userData.role, setupOnly: true };
     setUser(userData);
     return d.data;
+  };
+
+  const login = useCallback(async (email, password, totpCode) => {
+    let d;
+    try {
+      d = await Auth.adminLogin({ email, password, ...(totpCode && { totpCode }) });
+    } catch (err) {
+      // Only "not an admin account" falls through to the customer sign-in. A wrong 2FA code, a locked account
+      // or an inactive admin must show its own message instead of being retried as a customer.
+      const notAdmin = err?.error === 'Invalid credentials';
+      if (!notAdmin && err?.error) throw err;
+      d = await Auth.login({ email, password, ...(totpCode && { totpCode }) });
+    }
+    return finishLogin(d);
+  }, []);
+
+  // Customer-only sign-in (used by the Deemona AI chat card): never tries the admin login.
+  const loginCustomer = useCallback(async (email, password, totpCode) => {
+    const d = await Auth.login({ email, password, ...(totpCode && { totpCode }) });
+    return finishLogin(d);
   }, []);
 
   const register = useCallback(async body => {
@@ -94,7 +105,7 @@ export function AuthProvider({ children }) {
   const isAuthed = !!user;
 
   return (
-    <AuthCtx.Provider value={{ user, loading, isAuthed, isAdmin, login, register, logout, updateUser, adoptSession }}>
+    <AuthCtx.Provider value={{ user, loading, isAuthed, isAdmin, login, loginCustomer, register, logout, updateUser, adoptSession }}>
       {children}
     </AuthCtx.Provider>
   );
