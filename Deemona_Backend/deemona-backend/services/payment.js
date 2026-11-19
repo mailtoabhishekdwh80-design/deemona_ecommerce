@@ -156,6 +156,10 @@ const PaymentService = {
     return { gatewayLinkID: link.id, shortURL: link.short_url, expiresAt: new Date(expiresAt * 1000) };
   },
 
+  // Read-only reachability checks used by the monitoring page
+  razorpay_ping() { return getRazorpay().payments.all({ count: 1 }); },
+  stripe_ping() { return getStripe().balance.retrieve(); },
+
   // Verify webhook from Razorpay
   razorpay_verifyWebhook(rawBody, signature) {
     if (!process.env.RAZORPAY_WEBHOOK_SECRET) return false;

@@ -156,17 +156,23 @@ router.post('/verify', authenticate, customerOnly,
 
 // POST /api/payments/webhook  (the raw body is mounted in server.js; the gateway signs it)
 router.post('/webhook', wrap(async (req,res) => {
+  const monitor = require('../services/monitor');
   const rzpSig  = req.headers['x-razorpay-signature'];
   const strpSig = req.headers['stripe-signature'];
   if (rzpSig) {
-    if (!PaymentService.razorpay_verifyWebhook(req.body, rzpSig)) return res.status(400).json({ error:'Invalid signature' });
-    await handleRazorpayWebhook(JSON.parse(req.body.toString()));
+    if (!PaymentService.razorpay_verifyWebhook(req.body, rzpSig)) { monitor.recordWebhook('razorpay', null, req.headers['x-razorpay-event-id'], 'rejected', 'Invalid signature'); return res.status(400).json({ error:'Invalid signature' }); }
+    let event; try { event = JSON.parse(req.body.toString()); } catch (e) { monitor.recordWebhook('razorpay', null, req.headers['x-razorpay-event-id'], 'failed', 'Body is not valid JSON'); return res.status(400).json({ error:'Invalid body' }); }
+    try { await handleRazorpayWebhook(event); }
+    catch (e) { monitor.recordWebhook('razorpay', event.event, req.headers['x-razorpay-event-id'], 'failed', e.message); throw e; }
+    monitor.recordWebhook('razorpay', event.event, req.headers['x-razorpay-event-id'], 'processed');
     return res.status(200).json({ received:true });
   }
   if (strpSig) {
     let event;
-    try { event = PaymentService.stripe_verifyWebhook(req.body, strpSig); } catch(e) { return res.status(400).json({ error:e.message }); }
-    await handleStripeWebhook(event);
+    try { event = PaymentService.stripe_verifyWebhook(req.body, strpSig); } catch(e) { monitor.recordWebhook('stripe', null, null, 'rejected', e.message); return res.status(400).json({ error:e.message }); }
+    try { await handleStripeWebhook(event); }
+    catch (e) { monitor.recordWebhook('stripe', event.type, event.id, 'failed', e.message); throw e; }
+    monitor.recordWebhook('stripe', event.type, event.id, 'processed');
     return res.status(200).json({ received:true });
   }
   res.status(400).json({ error:'Unknown webhook source' });

@@ -19,6 +19,7 @@
 const cron = require('node-cron');
 const { query, isTrue } = require('./sql');
 const email = require('./email');
+const monitor = require('./monitor');
 
 // ── 1. Auto-cancel unpaid orders after 30 min ───────────────────
 cron.schedule('*/5 * * * *', async () => {
@@ -50,7 +51,8 @@ cron.schedule('*/5 * * * *', async () => {
       ).catch(() => {});
     }
     if (rows.length > 0) console.log(`[CRON] Auto-cancelled ${rows.length} unpaid orders`);
-  } catch (e) { console.error('[CRON] auto-cancel error:', e.message); }
+    monitor.jobDone('auto-cancel');
+  } catch (e) { console.error('[CRON] auto-cancel error:', e.message); monitor.jobDone('auto-cancel', e); }
 });
 
 // ── 2. Abandoned cart emails (6h) ────────────────────────────────
@@ -70,7 +72,8 @@ cron.schedule('0 */6 * * *', async () => {
       await query('UPDATE carts SET abandonedemailsent = NOW() WHERE cartid = $1', [cart.cartid]);
     }
     if (rows.length > 0) console.log(`[CRON] Sent ${rows.length} abandoned cart emails`);
-  } catch (e) { console.error('[CRON] abandoned cart error:', e.message); }
+    monitor.jobDone('abandoned cart');
+  } catch (e) { console.error('[CRON] abandoned cart error:', e.message); monitor.jobDone('abandoned cart', e); }
 });
 
 // ── 3. Low stock alerts (8AM daily) ──────────────────────────────
@@ -86,7 +89,8 @@ cron.schedule('0 8 * * *', async () => {
       await email.sendLowStockAlert(rows).catch(() => {});
       console.log(`[CRON] Low stock alert: ${rows.length} products`);
     }
-  } catch (e) { console.error('[CRON] low stock error:', e.message); }
+    monitor.jobDone('low stock');
+  } catch (e) { console.error('[CRON] low stock error:', e.message); monitor.jobDone('low stock', e); }
 });
 
 // ── 4. Birthday loyalty points (9AM daily) ───────────────────────
@@ -109,7 +113,8 @@ cron.schedule('0 9 * * *', async () => {
       );
     }
     if (rows.length > 0) console.log(`[CRON] Birthday points awarded to ${rows.length} customers`);
-  } catch (e) { console.error('[CRON] birthday error:', e.message); }
+    monitor.jobDone('birthday');
+  } catch (e) { console.error('[CRON] birthday error:', e.message); monitor.jobDone('birthday', e); }
 });
 
 // ── 5. Loyalty tier sync (2AM daily) ─────────────────────────────
@@ -132,7 +137,8 @@ cron.schedule('0 2 * * *', async () => {
       RETURNING c.customerid
     `);
     console.log(`[CRON] Loyalty tiers synced (${rows.length} customers)`);
-  } catch (e) { console.error('[CRON] tier sync error:', e.message); }
+    monitor.jobDone('tier sync');
+  } catch (e) { console.error('[CRON] tier sync error:', e.message); monitor.jobDone('tier sync', e); }
 });
 
 // ── 6. Token denylist cleanup (3AM daily) ────────────────────────
@@ -141,7 +147,8 @@ cron.schedule('0 3 * * *', async () => {
     const r1 = await query('DELETE FROM tokendenylist WHERE expiresat < NOW() RETURNING 1');
     const r2 = await query("DELETE FROM refreshtokens WHERE expiresat < NOW() OR isrevoked = true RETURNING 1");
     console.log(`[CRON] Cleaned ${r1.length} denied tokens, ${r2.length} refresh tokens`);
-  } catch (e) { console.error('[CRON] token cleanup error:', e.message); }
+    monitor.jobDone('token cleanup');
+  } catch (e) { console.error('[CRON] token cleanup error:', e.message); monitor.jobDone('token cleanup', e); }
 });
 
 // ── 7. SLA breach check (10AM daily) ─────────────────────────────
@@ -157,8 +164,21 @@ cron.schedule('0 10 * * *', async () => {
        WHERE s.shippingstatus NOT IN ('delivered','returned') AND s.estimateddeliverydate < NOW()`
     );
     if (rows.length > 0) console.log(`[CRON] SLA breaches: ${rows.length} orders overdue`);
-  } catch (e) { console.error('[CRON] SLA check error:', e.message); }
+    monitor.jobDone('SLA check');
+  } catch (e) { console.error('[CRON] SLA check error:', e.message); monitor.jobDone('SLA check', e); }
 });
 
-const start = () => console.log('✅  Cron jobs started (7 schedules active)');
+// ── 8. Critical-alarm emails (every 15 minutes) ──────────────────
+cron.schedule('*/15 * * * *', async () => {
+  try { await monitor.evaluateAndAlert(); monitor.jobDone('monitor alerts'); }
+  catch (e) { console.error('[CRON] monitor alerts error:', e.message); monitor.jobDone('monitor alerts', e); }
+});
+
+// ── 9. Prune old error and webhook logs (4AM daily) ──────────────
+cron.schedule('0 4 * * *', async () => {
+  try { await monitor.cleanup(); monitor.jobDone('monitor cleanup'); }
+  catch (e) { console.error('[CRON] monitor cleanup error:', e.message); monitor.jobDone('monitor cleanup', e); }
+});
+
+const start = () => console.log('✅  Cron jobs started (9 schedules active)');
 module.exports = { start };

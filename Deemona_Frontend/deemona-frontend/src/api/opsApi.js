@@ -62,3 +62,9 @@ export const reconApi = {
   syncRefund:   id => un(sharedApi.post(`/admin/reconciliation/refunds/${id}/sync`)),
   syncAll:      () => un(sharedApi.post('/admin/reconciliation/refunds/sync')),
 };
+
+export const monitorApi = {
+  overview:  () => un(sharedApi.get('/admin/monitor/overview')),
+  probe:     () => un(sharedApi.post('/admin/monitor/probe')),
+  testAlert: () => un(sharedApi.post('/admin/monitor/test-alert')),
+};

@@ -8,7 +8,7 @@ const JWT = process.env.JWT_SECRET || 'deemona-change-in-production';
 
 // ── RESPONSE HELPERS ───────────────────────────────────────
 const ok   = (res, data, status = 200) => res.status(status).json({ success: true,  data });
-const fail = (res, msg,  status = 400) => res.status(status).json({ success: false, error: msg });
+const fail = (res, msg,  status = 400) => { res.locals.errorMessage = msg; return res.status(status).json({ success: false, error: msg }); };
 const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
 // ── PAGINATION ─────────────────────────────────────────────
