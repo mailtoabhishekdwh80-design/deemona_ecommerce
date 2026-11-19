@@ -132,6 +132,13 @@ async function alarms() {
     const r = await one("SELECT COUNT(*)::int AS n FROM refunds WHERE status='requested' AND requestedat < NOW() - INTERVAL '15 minutes'");
     raise('refunds_unconfirmed', 'critical', r.n, 'Refund sent but the gateway never confirmed', 'The request may or may not have reached the gateway. Use "Check with gateway" before trying again.', link.recon);
   });
+  await check('cancelled_not_refunded', async () => {
+    const counted = require('./refunds').COUNTED;
+    const r = await one(`SELECT COUNT(*)::int AS n FROM (SELECT p.amount AS paid, COALESCE((SELECT SUM(rf.amount) FROM refunds rf WHERE rf.paymentid=p.paymentid AND rf.status = ANY($1)),0) AS refunded
+        FROM orders o JOIN payments p ON p.orderid=o.orderid AND p.paymentstatus IN ('completed','partially_refunded') AND LOWER(COALESCE(o.paymentmethod,'')) <> 'cod'
+       WHERE o.status='cancelled' AND o.updatedat < NOW() - INTERVAL '1 hour' AND o.updatedat > NOW() - INTERVAL '60 days') x WHERE x.paid - x.refunded > 0.005`, [counted]);
+    raise('cancelled_not_refunded', 'critical', r.n, 'Cancelled orders where the customer paid but was not refunded', 'The money is still with us. Open Reconcile and refund these.', link.recon);
+  });
   await check('refunds_stuck', async () => {
     const r = await one(`SELECT COUNT(*)::int AS n FROM refunds WHERE status='processing' AND requestedat < NOW() - make_interval(days => $1::int)`, [REFUND_DAYS]);
     raise('refunds_stuck', 'warn', r.n, `Refund still processing after ${REFUND_DAYS} days`, 'Ask the gateway or check the customer\'s bank.', link.recon);

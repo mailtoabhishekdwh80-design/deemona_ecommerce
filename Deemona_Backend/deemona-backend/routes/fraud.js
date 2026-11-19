@@ -60,11 +60,12 @@ router.post('/admin/orders/:id/review', authenticate, adminOnly,
     if (cur.reviewstatus === 'none') return fail(res, 'This order was scored low risk and does not need a review', 409);
     if (cur.reviewstatus !== 'pending') return fail(res, `This order was already ${cur.reviewstatus}`, 409);
 
-    let cancelled = null;
+    let cancelled = null, refund = { status: 'none' };
     if (decision === 'block') {
       const commerce = require('./commerce');
       cancelled = await commerce.cancelOrder({ orderId: id, allowed: commerce.PRE_SHIPMENT, actor: `admin:${req.user.id}`, note: `Blocked by fraud review: ${note}` });
       if (cancelled.error && cancelled.code === 404) return fail(res, cancelled.error, 404);
+      if (cancelled.cancelled && cancelled.restocked) refund = await require('../services/refunds').refundCancelledOrder(id, { actorType: 'admin', actorId: req.user.id, label: 'blocked in fraud review' });
     }
     const next = decision === 'clear' ? 'cleared' : 'blocked';
     const upd = await one(
@@ -79,7 +80,9 @@ router.post('/admin/orders/:id/review', authenticate, adminOnly,
     ok(res, {
       reviewstatus: next,
       orderCancelled: !!cancelled?.cancelled,
-      warning: cancelled && !cancelled.cancelled && !cancelled.already ? `Marked blocked, but the order could not be cancelled: ${cancelled.error}. Handle it from Orders.` : undefined,
+      refund: { status: refund.status, amount: refund.amount || null },
+      warning: cancelled && !cancelled.cancelled && !cancelled.already ? `Marked blocked, but the order could not be cancelled: ${cancelled.error}. Handle it from Orders.`
+        : refund.status === 'failed' ? `Order blocked and cancelled, but the automatic refund failed (${refund.reason}). Refund the customer from Payments or Reconcile.` : undefined,
     });
   }));
 

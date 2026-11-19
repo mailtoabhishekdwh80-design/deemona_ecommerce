@@ -153,6 +153,34 @@ async function issue({ paymentId, amount, reason = 'customer_request', speed = '
   return { ...out, reused: false };
 }
 
+// After an order is cancelled BEFORE it shipped, send the customer's money back if they already paid online.
+// Never throws: the cancellation has already happened and must stand; the caller reports what happened to the refund.
+// Returns { status: 'none'|'started'|'failed', amount?, refundId?, reason? }.
+//   'none'    nothing to refund (cash on delivery, unpaid, not paid through a gateway, or already fully refunded)
+//   'started' the gateway accepted it (or it is already in flight); the customer sees it in 5 to 7 working days
+//   'failed'  we could not send it; the failure is saved and shows on the Monitor and Reconcile pages
+// Safe to call twice: the idempotency key is per order, so a repeat reuses the same refund and never pays twice.
+async function refundCancelledOrder(orderId, by = {}) {
+  try {
+    const [p] = await q(
+      `SELECT paymentid, amount, paymentgateway, gatewaypaymentid FROM payments
+        WHERE orderid=$1 AND paymentstatus IN ('completed','partially_refunded') AND LOWER(COALESCE(paymentmethod,'')) <> 'cod'
+        ORDER BY paymentid DESC LIMIT 1`, [orderId]);
+    if (!p || !['razorpay', 'stripe'].includes(p.paymentgateway) || !p.gatewaypaymentid) return { status: 'none' };
+    const [{ used }] = await q('SELECT COALESCE(SUM(amount),0) AS used FROM refunds WHERE paymentid=$1 AND status = ANY($2)', [p.paymentid, COUNTED]);
+    const left = num(num(p.amount) - num(used));
+    if (!(left > 0)) return { status: 'none' };
+    const who = { actorType: by.actorType || 'system', actorId: by.actorId ?? null };
+    const out = await issue({ paymentId: p.paymentid, amount: left, reason: 'customer_request', source: 'admin', idempotencyKey: `cancel-${orderId}`, who,
+      note: `Order #${orderId} cancelled before shipping${by.label ? ` (${by.label})` : ''}` });
+    return { status: 'started', amount: left, refundId: out.refund?.refundid, gatewayStatus: out.refund?.status };
+  } catch (e) {
+    console.error('[REFUND] automatic refund for cancelled order', orderId, 'failed:', e.message);
+    if (e.unconfirmed) return { status: 'started', unconfirmed: true, refundId: e.refundId, reason: String(e.message).slice(0, 300) };   // may or may not have gone through; shows as an alarm
+    return { status: 'failed', reason: String(e.message).slice(0, 300) };
+  }
+}
+
 // Apply a status reported by the gateway (webhook or sync) to a refund row.
 async function applyGatewayStatus(run, row, { gatewayRefundId, status, failureReason }, who) {
   const next = mapStatus(row.gateway, status);
@@ -226,4 +254,4 @@ async function syncOne(refundId, who) {
   return { refundId, result: out.changed ? 'updated' : 'unchanged', status: out.refund.status };
 }
 
-module.exports = { issue, syncOne, recordGatewayEvent, syncPayment, applyGatewayStatus, RefundError, COUNTED, PENDING, UNCONFIRMED_AFTER_MIN, mapStatus };
+module.exports = { issue, refundCancelledOrder, syncOne, recordGatewayEvent, syncPayment, applyGatewayStatus, RefundError, COUNTED, PENDING, UNCONFIRMED_AFTER_MIN, mapStatus };

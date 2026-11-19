@@ -4,6 +4,7 @@ const router = require('express').Router();
 const { body, param } = require('express-validator');
 const pool   = require('../config/db');
 const { ok, fail, wrap, paginate, validate, authenticate, adminOnly, toInt } = require('../middleware');
+const refunds = require('../services/refunds');
 
 // ══ ORDER CANCELLATION (shared by the customer and admin routes) ═══════════
 // One transaction: lock the order, check it may still be cancelled, mark it and its open lines cancelled,
@@ -508,7 +509,13 @@ router.patch('/orders/:id/cancel', authenticate, [param('id').isInt()], validate
       if (r.code === 404) return fail(res, 'We could not find that order on your account.', 404);
       return fail(res, why[r.status] || 'This order can no longer be cancelled.', r.code === 409 ? 409 : 400);
     }
-    ok(res, { message: r.already ? 'Order was already cancelled' : 'Order cancelled and stock restored' });
+    // A prepaid order cancelled before shipping gets its money sent back automatically.
+    const refund = (!r.already && r.restocked) ? await refunds.refundCancelledOrder(toInt(req.params.id), { actorType: 'customer', actorId: req.user.id, label: 'cancelled by the customer' }) : { status: 'none' };
+    const msg = r.already ? 'Order was already cancelled'
+      : refund.status === 'started' ? `Order cancelled. Your refund${refund.amount ? ` of ₹${refund.amount}` : ''} has been started and usually reaches your original payment method within 5 to 7 working days.`
+      : refund.status === 'failed' ? 'Order cancelled. We could not start your refund automatically; our team has been alerted and will refund you shortly.'
+      : 'Order cancelled and stock restored';
+    ok(res, { message: msg, refund: { status: refund.status, amount: refund.amount || null } });
   })
 );
 
@@ -565,9 +572,13 @@ router.patch('/admin/orders/:id/status', authenticate, adminOnly,
       const r = await cancelOrder({ orderId, allowed: [...PRE_SHIPMENT, 'shipped'], actor: String(req.user.id), note: note || 'Cancelled by admin' });
       if (r.error) return fail(res, r.status && ['delivered', 'returned', 'refunded'].includes(r.status)
         ? `A ${r.status} order cannot be cancelled. Use Returns & disputes for refunds.` : r.error, r.code);
-      return ok(res, { message: r.already ? 'Order was already cancelled'
+      const refund = (!r.already && r.restocked) ? await refunds.refundCancelledOrder(orderId, { actorType: 'admin', actorId: req.user.id, label: 'cancelled by an admin' }) : { status: 'none' };
+      const refundNote = refund.status === 'started' ? ` The customer's refund of ₹${refund.amount} has been started through the payment gateway.`
+        : refund.status === 'failed' ? ` The automatic refund FAILED (${refund.reason}). Refund the customer from Payments or Reconcile.` : '';
+      return ok(res, { message: (r.already ? 'Order was already cancelled'
         : r.restocked ? `Order cancelled and ${r.units} unit${r.units === 1 ? '' : 's'} put back in stock`
-        : 'Order cancelled. Stock was NOT restored because it had already shipped; adjust it in Inventory when the goods are back.' });
+        : 'Order cancelled. Stock was NOT restored because it had already shipped; adjust it in Inventory when the goods are back. Any money the customer paid has NOT been refunded; do that from Payments.') + refundNote,
+        refund: { status: refund.status, amount: refund.amount || null } });
     }
 
     if (order.status === status) return ok(res, { message: `Order is already '${status}'` });
