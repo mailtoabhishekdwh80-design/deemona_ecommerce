@@ -6,7 +6,9 @@ const { Resend } = require('resend');
 
 let _resend;
 const getResend = () => (_resend ||= new Resend(process.env.RESEND_API_KEY));   // created on first use, so SMTP-only setups need no Resend key
-const FROM = 'Deemona <onboarding@resend.dev>';
+// Resend sender. Must be an address on a domain verified in the Resend account that owns RESEND_API_KEY,
+// e.g. "Deemona <orders@mail.deemona.com>". Falls back to Resend's test sender, which only delivers to the account owner.
+const FROM = process.env.RESEND_FROM || 'Deemona <onboarding@resend.dev>';
 
 const smtpOn = () => !!(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
 const resendOn = () => !!process.env.RESEND_API_KEY;
