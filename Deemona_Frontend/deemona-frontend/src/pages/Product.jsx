@@ -8,6 +8,7 @@ import { Wishlist } from '../api/index.js';
 import { Rail } from '../components/ProductRecos.jsx';
 import Spinner from '../components/Spinner.jsx';
 import MiniCartRail from '../components/MiniCartRail.jsx';
+const Model3DViewer = React.lazy(() => import('../components/Model3DViewer.jsx'));
 
 export default function Product() {
   const { id } = useParams();
@@ -20,6 +21,7 @@ export default function Product() {
   const [reviews, setReviews]   = useState([]);
   const [loading, setLoading]   = useState(true);
   const [imgIdx, setImgIdx]     = useState(0);
+  const [show3d, setShow3d]     = useState(false);
   const [qty, setQty]           = useState(1);
   const [tab, setTab]           = useState('reviews');
   const [adding, setAdding]     = useState(false);
@@ -37,7 +39,7 @@ export default function Product() {
 
   useEffect(() => {
     let off = false;
-    setLoading(true); setProduct(null); setImgIdx(0); setQty(1); setTab('reviews');
+    setLoading(true); setProduct(null); setImgIdx(0); setShow3d(false); setQty(1); setTab('reviews');
     window.scrollTo?.(0, 0);
     Products.get(id)
       .then(r => { if (!off) setProduct(r?.data ?? null); })
@@ -67,6 +69,7 @@ export default function Product() {
   const tagList = (Array.isArray(rawTags) ? rawTags : String(rawTags || '').replace(/^\[|\]$/g, '').split(','))
     .map(t => String(t).trim().replace(/^"|"$/g, '')).filter(Boolean);
 
+  const model3d = (() => { const m = g('Model3D'); return typeof m === 'string' && /^https:\/\//i.test(m) ? m : null; })();
   const images = (() => {
     try { const raw = g('ImageURLs'); const a = Array.isArray(raw) ? raw : JSON.parse(raw || '[]'); return Array.isArray(a) && a.length ? a : [null]; } catch(e) { return [null]; }
   })();
@@ -140,17 +143,30 @@ export default function Product() {
 
           {/* Gallery: thumbnails down the left, large image beside them */}
           <div className="pd-gallery">
-            {images.length > 1 && (
+            {(images.length > 1 || model3d) && (
               <div className="pd-thumbs">
                 {images.map((img, i) => (
-                  <button key={i} type="button" onMouseEnter={() => setImgIdx(i)} onClick={() => setImgIdx(i)} aria-label={`Image ${i + 1}`}
-                    style={{ width: 56, height: 56, borderRadius: 8, padding: 2, cursor: 'pointer', overflow: 'hidden', background: '#fff', border: `2px solid ${i === imgIdx ? '#007185' : 'var(--border)'}`, boxShadow: i === imgIdx ? '0 0 0 2px #00718533' : 'none' }}>
+                  <button key={i} type="button" onMouseEnter={() => { setImgIdx(i); setShow3d(false); }} onClick={() => { setImgIdx(i); setShow3d(false); }} aria-label={`Image ${i + 1}`}
+                    style={{ width: 56, height: 56, borderRadius: 8, padding: 2, cursor: 'pointer', overflow: 'hidden', background: '#fff', border: `2px solid ${i === imgIdx && !show3d ? '#007185' : 'var(--border)'}`, boxShadow: i === imgIdx && !show3d ? '0 0 0 2px #00718533' : 'none' }}>
                     {img ? <img src={img} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain' }}/> : <span style={{ fontSize: 11, color: 'var(--muted)' }}>No image</span>}
                   </button>
                 ))}
+                {model3d && (
+                  <button type="button" onClick={() => setShow3d(true)} aria-label="View in 3D" title="View in 3D"
+                    style={{ width: 56, height: 56, borderRadius: 8, cursor: 'pointer', background: '#fff', fontSize: 15, fontWeight: 700, color: '#007185', border: `2px solid ${show3d ? '#007185' : 'var(--border)'}`, boxShadow: show3d ? '0 0 0 2px #00718533' : 'none' }}>
+                    3D
+                  </button>
+                )}
               </div>
             )}
             <div className="pd-main-wrap">
+              {show3d && model3d ? (
+                <div className="pd-main" style={{ cursor: 'grab' }}>
+                  <React.Suspense fallback={<div style={{ color: 'var(--muted)', fontSize: 14 }}>Loading 3D view…</div>}>
+                    <Model3DViewer src={model3d} name={Name}/>
+                  </React.Suspense>
+                </div>
+              ) : (
               <div className="pd-main" onMouseEnter={() => images[imgIdx] && setZoom(true)} onMouseLeave={() => setZoom(false)}
                 onMouseMove={e => { const r = e.currentTarget.getBoundingClientRect(); setOrigin(`${((e.clientX - r.left) / r.width) * 100}% ${((e.clientY - r.top) / r.height) * 100}%`); }}
                 onClick={() => images[imgIdx] && setFull(true)} style={{ cursor: images[imgIdx] ? 'zoom-in' : 'default', overflow: 'hidden' }}>
@@ -158,11 +174,14 @@ export default function Product() {
                   ? <img src={images[imgIdx]} alt={Name} style={{ transform: zoom ? 'scale(1.8)' : 'none', transformOrigin: origin, transition: zoom ? 'none' : 'transform .15s' }}/>
                   : <div style={{ color: 'var(--muted)', fontSize: 14 }}>No image available</div>}
               </div>
+              )}
               <div className="pd-actions">
                 <button type="button" className="pd-round" onClick={handleShare} aria-label="Share" title="Share">⇪</button>
                 <button type="button" className="pd-round" onClick={handleWishlist} aria-label="Add to wishlist" title="Add to wishlist">♡</button>
               </div>
-              {images[imgIdx] && <button type="button" className="pd-fulllink" onClick={() => setFull(true)}>Click to see full view</button>}
+              {show3d && model3d
+                ? <span className="pd-fulllink" style={{ cursor: 'default' }}>Drag to rotate · scroll or pinch to zoom</span>
+                : images[imgIdx] && <button type="button" className="pd-fulllink" onClick={() => setFull(true)}>Click to see full view</button>}
             </div>
           </div>
 

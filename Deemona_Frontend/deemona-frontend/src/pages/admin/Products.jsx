@@ -5,7 +5,7 @@ import { uploadApi } from '../../api/opsApi.js';
 import { useToast } from '../../context/ToastContext.jsx';
 import Spinner from '../../components/Spinner.jsx';
 
-const EMPTY = { Name: '', Description: '', SKU: '', Brand: '', CategoryID: '', Price: '', MRP: '', CostPrice: '', StockQuantity: '', ReorderLevel: 10, Tags: '', Weight: '', IsFeatured: false, ImageURL: '' };
+const EMPTY = { Name: '', Description: '', SKU: '', Brand: '', CategoryID: '', Price: '', MRP: '', CostPrice: '', StockQuantity: '', ReorderLevel: 10, Tags: '', Weight: '', IsFeatured: false, ImageURL: '', Model3D: '' };
 
 function Modal({ title, onClose, children }) {
   return (
@@ -63,9 +63,11 @@ export default function AdminProducts() {
     let imageURL = '';
     try { const arr = typeof p.imageurls === 'string' ? JSON.parse(p.imageurls) : p.imageurls; imageURL = Array.isArray(arr) ? arr[0] || '' : ''; } catch {}
     const f = { ...EMPTY, Name: p.name || '', Description: p.description || '', SKU: p.sku || '', Brand: p.brand || '', CategoryID: p.categoryid ?? '',
-      Price: p.price ?? '', MRP: p.mrp ?? '', CostPrice: '', StockQuantity: p.stockquantity ?? '', ReorderLevel: '', Tags: '', Weight: '', IsFeatured: !!p.isfeatured, ImageURL: imageURL };
+      Price: p.price ?? '', MRP: p.mrp ?? '', CostPrice: '', StockQuantity: p.stockquantity ?? '', ReorderLevel: '', Tags: '', Weight: '', IsFeatured: !!p.isfeatured, ImageURL: imageURL, Model3D: '' };
     setForm(f); setOrig(f);
     setEditing(p.productid); setModal('edit');
+    // The list does not carry the 3D link, so fetch it for this product and fill it in without marking it as changed.
+    Products.get(p.productid).then(r => { const m = (r?.data || r)?.model3d || ''; if (m) { setForm(x => ({ ...x, Model3D: m })); setOrig(x => ({ ...x, Model3D: m })); } }).catch(() => {});
   };
   const closeModal = () => { setModal(null); setEditing(null); };
 
@@ -82,6 +84,7 @@ export default function AdminProducts() {
       for (const k of ['StockQuantity', 'ReorderLevel', 'CategoryID']) if (k in f) payload[k] = int(f[k]);
       if ('IsFeatured' in f) payload.IsFeatured = !!f.IsFeatured;
       if ('ImageURL' in f && f.ImageURL) payload.ImageURLs = JSON.stringify([f.ImageURL]);
+      if ('Model3D' in f) payload.Model3D = (f.Model3D || '').trim();
       if (editing) {
         await Products.update(editing, payload);
         toast('Product updated', 'success');
@@ -248,6 +251,21 @@ export default function AdminProducts() {
                 )}
                 <div style={{ marginTop: 8, fontSize: 11, color: 'var(--muted)', lineHeight: 1.5 }}>
                   Tip: Use Unsplash (images.unsplash.com) or Pexels (images.pexels.com) URLs for best results
+                </div>
+              </div>
+
+              {/* 3D model */}
+              <div style={{ marginTop: 16 }}>
+                <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '.06em', display: 'block', marginBottom: 6 }}>3D Model (optional)</label>
+                <input
+                  type="url"
+                  placeholder="https://…/product.glb"
+                  value={form.Model3D || ''}
+                  onChange={e => setForm(f => ({ ...f, Model3D: e.target.value }))}
+                  style={{ width: '100%', padding: '10px 14px', border: '1px solid var(--border)', borderRadius: 10, fontSize: 13, outline: 'none', boxSizing: 'border-box' }}
+                />
+                <div style={{ marginTop: 6, fontSize: 11, color: 'var(--muted)', lineHeight: 1.5 }}>
+                  A link to a .glb file (https). When set, shoppers see a "3D" button beside the photos. Leave empty for none; clear it to remove.
                 </div>
               </div>
 

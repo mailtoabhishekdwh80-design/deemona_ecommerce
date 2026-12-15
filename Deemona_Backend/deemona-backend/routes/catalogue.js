@@ -96,7 +96,7 @@ router.delete('/categories/:id', authenticate, adminOnly, [param('id').isInt()],
 // Accept both: copy a PascalCase field to its camelCase name when the camelCase one was not sent.
 const FIELD_ALIASES = { Name: 'name', Description: 'description', SKU: 'sku', Brand: 'brand', CategoryID: 'categoryID', SupplierID: 'supplierID',
   Price: 'price', MRP: 'mrp', CostPrice: 'costPrice', StockQuantity: 'stockQuantity', ReorderLevel: 'reorderLevel', Weight: 'weight',
-  Dimensions: 'dimensions', Tags: 'tags', IsFeatured: 'isFeatured', ShowPublicly: 'showPublicly', IsActive: 'isActive', ImageURLs: 'imageURLs' };
+  Dimensions: 'dimensions', Tags: 'tags', IsFeatured: 'isFeatured', ShowPublicly: 'showPublicly', IsActive: 'isActive', ImageURLs: 'imageURLs', Model3D: 'model3D' };
 const normalizeProductBody = (req, res, next) => {
   const b = req.body && typeof req.body === 'object' ? req.body : {};
   for (const [from, to] of Object.entries(FIELD_ALIASES)) if (b[from] !== undefined && b[to] === undefined) b[to] = b[from];
@@ -113,6 +113,15 @@ function imageJson(v) {
   if (!Array.isArray(arr) || arr.length > 10) return false;
   if (!arr.every(u => typeof u === 'string' && u.length <= 500 && /^https?:\/\//i.test(u))) return false;
   return JSON.stringify(arr);
+}
+
+// 3D model link (a .glb file). undefined = not sent (leave as is), null = clear it, string = valid https link, false = invalid.
+function modelUrl(v) {
+  if (v === undefined) return undefined;
+  if (v === null || (typeof v === 'string' && v.trim() === '')) return null;
+  if (typeof v !== 'string' || v.length > 500) return false;
+  const u = v.trim();
+  return /^https:\/\/[^\s]+\.glb(\?[^\s]*)?$/i.test(u) ? u : false;
 }
 
 // True only for a valid, non-revoked-agnostic admin token. A customer or missing token is simply "not admin".
@@ -191,12 +200,15 @@ router.post('/products', authenticate, adminOnly, normalizeProductBody,
     const { name, description, sku, brand, categoryID, supplierID, price, mrp, costPrice, stockQuantity, reorderLevel, weight, dimensions, tags, isFeatured, showPublicly } = req.body;
     const images = imageJson(req.body.imageURLs);
     if (images === false) return fail(res, 'Images must be a list of up to 10 http(s) links', 422);
+    const model = modelUrl(req.body.model3D);
+    if (model === false) return fail(res, '3D model must be an https link to a .glb file', 422);
     try {
       const row = await one(
         `INSERT INTO Products(Name,Description,SKU,Brand,CategoryID,SupplierID,Price,MRP,CostPrice,StockQuantity,ReorderLevel,Weight,Dimensions,Tags,IsFeatured,ShowPublicly,ImageURLs,IsActive)
          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,true) RETURNING ProductID`,
         [name, description || null, sku || null, brand || null, categoryID, supplierID || null, price, mrp || price, costPrice || null,
          stockQuantity || 0, reorderLevel || 10, weight || null, dimensions || null, tagText(tags), bool(isFeatured), showPublicly !== false, images]);
+      if (model) await query('UPDATE Products SET Model3D=? WHERE ProductID=?', [model, row.productid]);
       ok(res, { productID: row.productid, message: 'Product created' }, 201);
     } catch (e) { if (isDup(e)) return fail(res, 'A product with this SKU already exists', 409); throw e; }
   })
@@ -210,6 +222,8 @@ router.put('/products/:id', authenticate, adminOnly, normalizeProductBody, [para
     const { name, description, sku, brand, categoryID, price, mrp, costPrice, stockQuantity, reorderLevel, tags, isFeatured, isActive, showPublicly } = req.body;
     const images = imageJson(req.body.imageURLs);
     if (images === false) return fail(res, 'Images must be a list of up to 10 http(s) links', 422);
+    const model = modelUrl(req.body.model3D);
+    if (model === false) return fail(res, '3D model must be an https link to a .glb file', 422);
     try {
       await query(
         `UPDATE Products SET
@@ -221,6 +235,7 @@ router.put('/products/:id', authenticate, adminOnly, normalizeProductBody, [para
         [name || null, description || null, sku || null, brand || null, categoryID || null, num(price), num(mrp), num(costPrice),
          num(stockQuantity), num(reorderLevel), tagText(tags),
          isFeatured != null ? bool(isFeatured) : null, isActive != null ? bool(isActive) : null, showPublicly != null ? bool(showPublicly) : null, images, id]);
+      if (model !== undefined) await query('UPDATE Products SET Model3D=? WHERE ProductID=?', [model, id]);
     } catch (e) { if (isDup(e)) return fail(res, 'A product with this SKU already exists', 409); throw e; }
     if (num(price) != null && num(price) !== Number(old.price)) {
       await query('INSERT INTO ProductPriceHistory(ProductID,OldPrice,NewPrice,ChangeReason,ChangedBy) VALUES(?,?,?,?,?)',
