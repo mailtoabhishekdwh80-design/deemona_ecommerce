@@ -5,6 +5,7 @@ import { useNavigate } from "react-router-dom";
 import api, { Products } from "../api/index.js";
 import { getSid } from "../lib/session.js";
 import { loadCategories } from "../hooks/useCategories.js";
+import Board3D from '../components/Board3D.jsx';
 
 const C = {
   orange: "#FF9900",
@@ -211,6 +212,8 @@ const Home = () => {
           <CategoryCard title="Top picks for you" items={products.slice(0,4)} link="/shop" />
           {catCard(0)}{catCard(1)}{catCard(2)}
         </Grid>
+
+        <Board3D />
 
         <ScrollSection title="Today's Deals" products={products.filter(p => mrp(p) > price(p)).slice(0,12)} navigate={navigate} />
         <ScrollSection title={recent.length ? "Keep shopping for" : "Popular right now"} products={recent.length ? recent : products.slice(4,16)} navigate={navigate} />
